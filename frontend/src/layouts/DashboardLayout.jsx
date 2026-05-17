@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Outlet } from "react-router-dom";
+import { Outlet, useNavigate, useLocation } from "react-router-dom";
 import Sidebar from "../components/Sidebar";
 import Footer from "../components/Footer";
 import UserStatus from "../components/UserStatus";
@@ -7,8 +7,17 @@ import api from "../Api";
 
 export default function DashboardLayout() {
   const [dashboard, setDashboard] = useState(null);
+  const navigate = useNavigate();
+  const location = useLocation();
 
   useEffect(() => {
+    // If no token at all, kick to login immediately
+    const token = localStorage.getItem("token");
+    if (!token) {
+      navigate("/login", { replace: true, state: { from: location.pathname } });
+      return;
+    }
+
     const fetchDashboard = async () => {
       try {
         const res = await api.get("/dashboard");
@@ -16,7 +25,13 @@ export default function DashboardLayout() {
           setDashboard(res.data.data);
         }
       } catch (err) {
-        console.error(err);
+        // 401 = token expired or invalid → clear it and redirect
+        if (err.response?.status === 401 || err.response?.status === 403) {
+          localStorage.removeItem("token");
+          navigate("/login", { replace: true, state: { from: location.pathname } });
+        } else {
+          console.error(err);
+        }
       }
     };
 

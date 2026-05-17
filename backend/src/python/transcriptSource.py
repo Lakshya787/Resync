@@ -55,9 +55,27 @@ if sys.stdout.encoding and sys.stdout.encoding.lower() not in ("utf-8", "utf8"):
 try:
     from pathlib import Path
     from dotenv import load_dotenv
-    _backend_dir = Path(__file__).resolve().parent.parent.parent
-    load_dotenv(dotenv_path=_backend_dir / ".env", override=False)
-    load_dotenv(override=False)
+    # transcriptSource.py lives at: backend/src/python/
+    # .parent        → backend/src/python  (this file's dir)
+    # .parent.parent → backend/src/
+    # .parent.parent.parent → backend/   ← where .env lives
+    _this_file     = Path(__file__).resolve()
+    _backend_dir   = _this_file.parent.parent.parent          # backend/
+    _project_root  = _this_file.parent.parent.parent.parent   # project root (fallback)
+
+    _loaded = False
+    for _env_path in [
+        _backend_dir / ".env",                    # backend/.env  (primary)
+        _project_root / "backend" / ".env",       # project_root/backend/.env
+        _project_root / ".env",                   # project_root/.env
+        Path(".env"),                             # CWD fallback
+    ]:
+        if _env_path.exists():
+            load_dotenv(dotenv_path=_env_path, override=False)
+            _loaded = True
+            break  # load the first one found; don't override already-set vars
+
+    load_dotenv(override=False)  # also pick up any remaining vars from CWD .env
 except ImportError:
     pass
 

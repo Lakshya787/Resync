@@ -38,7 +38,8 @@ export default function Login() {
         localStorage.setItem("token", response.data.token);
       }
       
-      navigate("/home");
+      const destination = location.state?.from || "/home";
+      navigate(destination, { replace: true });
     } catch (err) {
       setError(
         err.response?.data?.message || "Login failed. Please try again."
