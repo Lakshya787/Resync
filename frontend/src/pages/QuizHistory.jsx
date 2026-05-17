@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import Api from "../Api.js";
-import { Brain, Trophy, AlertCircle, Calendar, ChevronDown, ChevronUp, PlayCircle } from "lucide-react";
+import { Link } from "react-router-dom";
+import { Brain, Trophy, AlertCircle, Calendar, ChevronDown, ChevronUp, PlayCircle, Trash2 } from "lucide-react";
 
 export default function QuizHistory() {
   const [history, setHistory] = useState([]);
@@ -35,6 +36,26 @@ export default function QuizHistory() {
 
   const toggleExpand = (id) => {
     setExpandedId(expandedId === id ? null : id);
+  };
+
+  const deleteQuiz = async (id, e) => {
+    e.stopPropagation();
+    if (!window.confirm("Are you sure you want to delete this quiz record?")) return;
+    
+    try {
+      const res = await Api.delete(`/quiz/history/${id}`);
+      if (res.data.success) {
+        setHistory(history.filter(q => q._id !== id));
+        // Optionally refetch analysis if it needs to update
+        const analysisRes = await Api.get("/quiz/weaknesses");
+        if (analysisRes.data.success) {
+          setAnalysis(analysisRes.data);
+        }
+      }
+    } catch (error) {
+      console.error("Failed to delete quiz", error);
+      alert("Failed to delete quiz record.");
+    }
   };
 
   if (loading) {
@@ -119,9 +140,13 @@ export default function QuizHistory() {
                     <div className="flex items-center gap-4 text-sm font-semibold text-foreground/60 mt-1">
                       <span className="flex items-center gap-1"><Calendar size={14} /> {new Date(quiz.date).toLocaleDateString()}</span>
                       {quiz.videoUrl && (
-                        <a href={quiz.videoUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-primary hover:underline" onClick={(e) => e.stopPropagation()}>
+                        <Link 
+                          to={`/viewer?url=${encodeURIComponent(quiz.videoUrl)}`} 
+                          className="flex items-center gap-1 text-primary hover:underline" 
+                          onClick={(e) => e.stopPropagation()}
+                        >
                           <PlayCircle size={14} /> Source Video
-                        </a>
+                        </Link>
                       )}
                     </div>
                   </div>
@@ -133,9 +158,18 @@ export default function QuizHistory() {
                         {quiz.score}/{quiz.total}
                       </div>
                     </div>
-                    <button className="p-2 text-foreground/50 hover:text-foreground">
-                      {expandedId === quiz._id ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
-                    </button>
+                    <div className="flex flex-col gap-2">
+                      <button 
+                        onClick={(e) => deleteQuiz(quiz._id, e)}
+                        className="p-2 text-error/70 hover:text-error hover:bg-error/10 rounded-md transition-colors"
+                        title="Delete Record"
+                      >
+                        <Trash2 size={18} />
+                      </button>
+                      <button className="p-2 text-foreground/50 hover:text-foreground">
+                        {expandedId === quiz._id ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
+                      </button>
+                    </div>
                   </div>
                 </div>
 

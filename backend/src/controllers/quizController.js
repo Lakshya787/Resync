@@ -118,3 +118,26 @@ export const analyzeWeaknesses = async (req, res) => {
     return res.status(500).json({ success: false, message: "Failed to analyze weaknesses", error: error.message });
   }
 };
+
+export const deleteQuizRecord = async (req, res) => {
+  try {
+    const { id } = req.params;
+    
+    const query = { _id: id };
+    if (req.user) {
+      query.userId = req.user._id;
+    }
+
+    const deletedRecord = await QuizResult.findOneAndDelete(query);
+
+    if (!deletedRecord) {
+      return res.status(404).json({ success: false, message: "Quiz record not found or not authorized to delete" });
+    }
+
+    return res.status(200).json({ success: true, message: "Quiz record deleted successfully" });
+  } catch (error) {
+    console.error("Delete Quiz Record Error:", error.message);
+    return res.status(500).json({ success: false, message: "Failed to delete quiz record", error: error.message });
+  }
+};
+

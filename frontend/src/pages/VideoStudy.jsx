@@ -8,6 +8,7 @@ const VideoStudy = () => {
   const [videoId, setVideoId] = useState(null);
   const [videoUrl, setVideoUrl] = useState("");
   const [inputError, setInputError] = useState("");
+  const [quizName, setQuizName] = useState("");
   
   const [transcriptStatus, setTranscriptStatus] = useState("default");
   const [transcriptData, setTranscriptData] = useState(null);
@@ -38,6 +39,7 @@ const VideoStudy = () => {
     setWrongTopics([]);
     setQuizError("");
     setUserAnswers([]);
+    setQuizName("");
 
     let extractedId = null;
 
@@ -150,7 +152,7 @@ const VideoStudy = () => {
     api.post("/quiz/result", {
       videoId,
       videoUrl,
-      quizName: `Video Quiz - ${videoId}`,
+      quizName: quizName.trim() || `Video Quiz - ${videoId}`,
       score,
       total: questions.length,
       wrongTopics,
@@ -234,6 +236,16 @@ const VideoStudy = () => {
                 </button>
               ))}
             </div>
+          </div>
+          <div className="w-full max-w-sm mt-4">
+            <p className="text-sm font-bold uppercase tracking-widest text-foreground/50 mb-3">Quiz Name (Optional)</p>
+            <input
+              type="text"
+              className="w-full bg-background text-foreground border-2 border-border rounded-lg px-4 py-2 focus:outline-none focus:border-primary"
+              placeholder="E.g. Biology Ch 1"
+              value={quizName}
+              onChange={(e) => setQuizName(e.target.value)}
+            />
           </div>
           {quizError && <p className="text-error text-sm font-medium">{quizError}</p>}
           <Button onClick={handleGenerateQuiz} className="w-full max-w-sm mt-4">Generate Quiz</Button>
