@@ -310,9 +310,9 @@ OUTPUT FORMAT
 }
 `;
 
-    // Fetch recommendation resources in parallel with step generation (with 25s timeout to prevent hanging)
+    // Fetch recommendation resources in parallel with step generation (with 60s timeout to prevent hanging on Render cold start)
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 25000); // 25 second timeout
+    const timeoutId = setTimeout(() => controller.abort(), 60000); // 60 second timeout
 
     const recommendPromise = fetch("https://resync-zq7l.onrender.com/recommend", {
       method: "POST",
@@ -331,7 +331,7 @@ OUTPUT FORMAT
       .catch((err) => {
         clearTimeout(timeoutId);
         console.error("Recommendation API failed or timed out:", err.message);
-        return null; // Resolve with null so Promise.all doesn't break
+        return null; 
       });
 
     const [aiRaw, recommendations] = await Promise.all([
@@ -356,31 +356,45 @@ OUTPUT FORMAT
       newGoal.roadmapId = recommendations.session_id || null;
       await newGoal.save();
     } else {
-      // FALLBACK: Generate roadmap via Gemini if Python API fails
+      // FALLBACK: Generate roadmap and resources via Gemini if Python API fails
       try {
         const fallbackPrompt = `
 You are an expert curriculum designer. The user wants to learn: "${name}".
 Description: ${description || "No description provided."}
 Education Level: ${userEducation}
-Pace Preference: ${pacePreference} (Slow = Casual, Medium = Consistent, Fast = Intense)
 
-Generate a high-level step-by-step roadmap for this goal tailored to their pace preference.
-Return ONLY a JSON array of objects with this structure, no markdown or text:
-[
-  {
-    "step_number": 1,
-    "title": "...",
-    "description": "...",
-    "difficulty": "Beginner",
-    "concepts": ["concept1", "concept2"],
-    "video_urls": []
-  }
-]
-Limit to 5 steps.
+Generate a high-level step-by-step roadmap AND 3-5 high-quality YouTube search recommendations for this goal.
+Return ONLY a JSON object with this exact structure (no markdown):
+{
+  "roadmap": [
+    {
+      "step_number": 1,
+      "title": "...",
+      "description": "...",
+      "difficulty": "beginner",
+      "concepts": ["concept1", "concept2"],
+      "video_urls": []
+    }
+  ],
+  "resources": [
+    {
+      "title": "...",
+      "url": "https://www.youtube.com/results?search_query=...",
+      "description": "...",
+      "channel": "YouTube Search",
+      "duration": "Various",
+      "difficulty_level": "beginner",
+      "reason": "Top search recommendation",
+      "key_concepts": ["concept1"]
+    }
+  ]
+}
+Limit to 5 roadmap steps and 4 resources. Use standard search queries for the video urls.
 `;
         const fallbackRaw = await generateAI(fallbackPrompt);
-        const fallbackRoadmap = JSON.parse(fallbackRaw);
-        newGoal.roadmap = fallbackRoadmap;
+        const fallbackData = JSON.parse(fallbackRaw);
+        newGoal.roadmap = fallbackData.roadmap || [];
+        newGoal.resources = fallbackData.resources || [];
         await newGoal.save();
       } catch (fallbackErr) {
         console.error("Fallback roadmap generation failed:", fallbackErr.message);
