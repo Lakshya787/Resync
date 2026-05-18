@@ -196,6 +196,10 @@ const VideoStudy = () => {
 
   // ── Step 3 (partial): fetch only the watched window ───────────────────────
   const handleFetchWatchedTranscript = async () => {
+    if (playerRef.current && playerRef.current.pauseVideo) {
+      playerRef.current.pauseVideo();
+    }
+
     let startTime = sessionStartRef.current;
     let endTime   = currentTimeRef.current;
     
