@@ -619,8 +619,8 @@ const VideoStudy = () => {
     );
 
     if (studyMode === "partial") {
-      // YT.Player replaces this div with the actual iframe
-      return <div id="yt-player" className="absolute top-0 left-0 w-full h-full" />;
+      // Wrapper div that React owns. We manually inject yt-player inside it via useEffect.
+      return <div ref={wrapperRef} className="absolute top-0 left-0 w-full h-full bg-black" />;
     }
 
     // Full mode or no mode chosen yet — plain iframe (no time tracking needed)
