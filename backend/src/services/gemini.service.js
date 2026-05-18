@@ -19,8 +19,6 @@ export const generateAI = async (prompt, maxRetries = 3) => {
     ...(fallbackAI ? [{ name: "Fallback Key / 1.5-Flash", ai: fallbackAI, model: "gemini-1.5-flash" }] : []),
     { name: "Primary Key / 1.5-Flash-8B", ai: primaryAI, model: "gemini-1.5-flash-8b" },
     ...(fallbackAI ? [{ name: "Fallback Key / 1.5-Flash-8B", ai: fallbackAI, model: "gemini-1.5-flash-8b" }] : []),
-    { name: "Primary Key / 1.5-Pro", ai: primaryAI, model: "gemini-1.5-pro" },
-    ...(fallbackAI ? [{ name: "Fallback Key / 1.5-Pro", ai: fallbackAI, model: "gemini-1.5-pro" }] : []),
   ];
 
   while (attempt < maxRetries) {
