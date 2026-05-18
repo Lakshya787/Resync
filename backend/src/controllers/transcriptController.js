@@ -7,7 +7,7 @@ const __dirname = path.dirname(__filename);
 
 export const extractTranscript = async (req, res) => {
   try {
-    const { url } = req.body;
+    const { url, startTime, endTime } = req.body;
     if (!url) {
       return res.status(400).json({ success: false, message: "URL is required" });
     }
@@ -35,12 +35,22 @@ export const extractTranscript = async (req, res) => {
       return res.status(400).json({ success: false, message: "Invalid YouTube URL" });
     }
 
-    // ── Spawn transcriptSource.py in JSON mode ──────────────────────────────
-    // Pass the full URL so transcriptSource can try Supadata (needs canonical URL)
-    // and use the MongoDB cache. The --json flag makes stdout emit clean JSON only.
-    const scriptPath = path.join(__dirname, "../python/transcriptSource.py");
+    // ── Spawn transcriptDynamic.py in JSON mode ─────────────────────────────
+    const scriptPath = path.join(__dirname, "../python/transcriptDynamic.py");
     const pythonCmd = process.platform === "win32" ? "python" : "python3";
-    const python = spawn(pythonCmd, [scriptPath, url, "--json"], {
+    
+    // Build arguments list dynamically to support optional time windows
+    const args = [scriptPath, url, "--json"];
+    
+    // If user provided a start time or end time, append the flags
+    if (startTime !== undefined && startTime !== null) {
+      args.push("--start-time", String(startTime));
+    }
+    if (endTime !== undefined && endTime !== null) {
+      args.push("--end-time", String(endTime));
+    }
+
+    const python = spawn(pythonCmd, args, {
       env: { ...process.env, PYTHONIOENCODING: "utf-8", PYTHONUTF8: "1" },
     });
 
@@ -48,7 +58,7 @@ export const extractTranscript = async (req, res) => {
     let stderrData = "";
     let isFinished = false;
 
-    // 45-second timeout (transcriptSource may try multiple strategies)
+    // 45-second timeout (transcriptDynamic may try multiple strategies)
     const timeoutId = setTimeout(() => {
       if (!isFinished) {
         isFinished = true;
@@ -64,7 +74,7 @@ export const extractTranscript = async (req, res) => {
       stdoutData += data.toString();
     });
 
-    // transcriptSource.py routes its debug logs to stderr in --json mode
+    // transcriptDynamic.py routes its debug logs to stderr in --json mode
     python.stderr.on("data", (data) => {
       stderrData += data.toString();
     });
@@ -88,7 +98,7 @@ export const extractTranscript = async (req, res) => {
 
       // Log debug output from Python for server-side visibility
       if (stderrData.trim()) {
-        console.log("[transcriptSource.py]", stderrData.trim());
+        console.log("[transcriptDynamic.py]", stderrData.trim());
       }
 
       try {
@@ -110,13 +120,19 @@ export const extractTranscript = async (req, res) => {
           return res.status(404).json({ success: false, message: "Transcript is empty" });
         }
 
-        return res.status(200).json({
+        const responsePayload = {
           success:    true,
           transcript: result.transcript,
           videoId:    result.videoId || videoId,
           wordCount:  result.wordCount,
           source:     result.source, // "cache" | "supadata" | "official"
-        });
+        };
+        
+        // Pass the optional time window limits back to the frontend
+        if (result.startTime !== undefined) responsePayload.startTime = result.startTime;
+        if (result.endTime !== undefined)   responsePayload.endTime = result.endTime;
+
+        return res.status(200).json(responsePayload);
       } catch (parseError) {
         console.error("[transcriptController] JSON parse error:", parseError, "| stdout:", stdoutData, "| stderr:", stderrData);
         return res.status(500).json({

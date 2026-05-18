@@ -9,6 +9,8 @@ const VideoStudy = () => {
   const [videoUrl, setVideoUrl] = useState("");
   const [inputError, setInputError] = useState("");
   const [quizName, setQuizName] = useState("");
+  const [quizMode, setQuizMode] = useState("full");
+  const [partialEndTime, setPartialEndTime] = useState("");
   
   const [transcriptStatus, setTranscriptStatus] = useState("default");
   const [transcriptData, setTranscriptData] = useState(null);
@@ -40,6 +42,8 @@ const VideoStudy = () => {
     setQuizError("");
     setUserAnswers([]);
     setQuizName("");
+    setQuizMode("full");
+    setPartialEndTime("");
 
     let extractedId = null;
 
@@ -84,12 +88,46 @@ const VideoStudy = () => {
   };
 
   const handleGenerateQuiz = async () => {
-    if (!transcriptData) return;
+    let finalTranscriptText = transcriptData?.text;
+    
+    if (!finalTranscriptText && quizMode === "full") return;
+    
     setQuizState("generating");
     setQuizError("");
+    
     try {
+      if (quizMode === "partial" && partialEndTime) {
+        // Parse time input
+        let endTimeSeconds = 0;
+        const timeStr = partialEndTime.trim();
+        if (timeStr.includes(":")) {
+          const parts = timeStr.split(":");
+          endTimeSeconds = parseInt(parts[0]) * 60 + parseInt(parts[1]);
+        } else {
+          endTimeSeconds = parseFloat(timeStr) * 60; // Assume minutes if no colon
+        }
+        
+        if (isNaN(endTimeSeconds) || endTimeSeconds <= 0) {
+          throw new Error("Please enter a valid time (e.g., 10 or 10:30)");
+        }
+        
+        // Fetch partial transcript for the watched segment
+        const res = await api.post("/transcript", { 
+          url: videoUrl,
+          endTime: endTimeSeconds
+        });
+        
+        if (!res.data.transcript) {
+          throw new Error("Could not extract transcript for that time segment.");
+        }
+        
+        finalTranscriptText = res.data.transcript;
+      }
+      
+      if (!finalTranscriptText) throw new Error("No transcript available.");
+
       const res = await api.post("/quiz/generate", {
-        transcript: transcriptData.text,
+        transcript: finalTranscriptText,
         difficulty
       });
       if (res.data.success && res.data.questions && res.data.questions.length > 0) {
@@ -238,6 +276,45 @@ const VideoStudy = () => {
             </div>
           </div>
           <div className="w-full max-w-sm mt-4">
+            <p className="text-sm font-bold uppercase tracking-widest text-foreground/50 mb-3">Quiz Coverage</p>
+            <div className="flex space-x-2 bg-muted p-1 rounded-lg w-full mb-3">
+              <button
+                onClick={() => setQuizMode("full")}
+                className={`flex-1 py-2 text-sm font-bold rounded-md transition-all ${
+                  quizMode === "full"
+                    ? "bg-background shadow-sm text-primary"
+                    : "text-foreground/60 hover:text-foreground"
+                }`}
+              >
+                Full Video
+              </button>
+              <button
+                onClick={() => setQuizMode("partial")}
+                className={`flex-1 py-2 text-sm font-bold rounded-md transition-all ${
+                  quizMode === "partial"
+                    ? "bg-background shadow-sm text-primary"
+                    : "text-foreground/60 hover:text-foreground"
+                }`}
+              >
+                Watched Part
+              </button>
+            </div>
+            
+            {quizMode === "partial" && (
+              <div className="mb-4 animate-in fade-in slide-in-from-top-2">
+                <p className="text-xs font-bold uppercase tracking-widest text-foreground/50 mb-2">Watched up to (Minutes or MM:SS)</p>
+                <input
+                  type="text"
+                  className="w-full bg-background text-foreground border-2 border-border rounded-lg px-4 py-2 focus:outline-none focus:border-primary"
+                  placeholder="e.g. 10 or 10:30"
+                  value={partialEndTime}
+                  onChange={(e) => setPartialEndTime(e.target.value)}
+                />
+              </div>
+            )}
+          </div>
+          
+          <div className="w-full max-w-sm mt-2">
             <p className="text-sm font-bold uppercase tracking-widest text-foreground/50 mb-3">Quiz Name (Optional)</p>
             <input
               type="text"
