@@ -104,6 +104,7 @@ export const getDashboard = async (req, res) => {
 
         activeGoal: activeGoal?.goal?.name || null,
         pacePreference: activeGoal?.pacePreference || null,
+        totalGoals: await import("../models/goal.model.js").then(m => m.Goal.countDocuments({ createdBy: userId })),
 
         activeStep: activeStep
           ? {

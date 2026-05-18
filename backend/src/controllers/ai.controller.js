@@ -1,4 +1,4 @@
-const PYTHON_API_URL = process.env.PYTHON_AI_API_URL || "http://localhost:8000";
+const PYTHON_API_URL = process.env.PYTHON_AI_API_URL || "https://resync-zq7l.onrender.com";
 
 export const mentorAI = async (req, res) => {
   res.status(200).json({ message: "Legacy mentor route" });

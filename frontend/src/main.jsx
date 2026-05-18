@@ -26,6 +26,7 @@ import VerifyEmailPage from "./pages/VerifyEmail.jsx";
 import VideoStudy from "./pages/VideoStudy.jsx";
 import QuizHistory from "./pages/QuizHistory.jsx";
 import VideoViewer from "./pages/VideoViewer.jsx";
+import Onboarding from "./pages/Onboarding.jsx";
 
 import DashboardLayout from "./layouts/DashboardLayout.jsx";
 import PublicLayout from "./layouts/PublicLayout.jsx";
@@ -48,6 +49,7 @@ const router = createBrowserRouter(
       <Route element={<DashboardLayout />}>
 
         <Route path="/home" element={<Dashboard />} />
+        <Route path="/onboarding" element={<Onboarding />} />
         <Route path="/step" element={<Step />} />
         <Route path="/goal" element={<Goal />} />
         <Route path="/project" element={<Project />} />

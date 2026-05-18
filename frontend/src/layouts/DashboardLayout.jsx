@@ -22,7 +22,14 @@ export default function DashboardLayout() {
       try {
         const res = await api.get("/dashboard");
         if (res.data.success) {
-          setDashboard(res.data.data);
+          const dashData = res.data.data;
+          setDashboard(dashData);
+          
+          if (dashData.totalGoals === 0 && location.pathname !== "/onboarding") {
+            navigate("/onboarding", { replace: true });
+          } else if (dashData.totalGoals > 0 && location.pathname === "/onboarding") {
+            navigate("/home", { replace: true });
+          }
         }
       } catch (err) {
         // 401 = token expired or invalid → clear it and redirect
