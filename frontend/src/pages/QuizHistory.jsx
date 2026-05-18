@@ -105,7 +105,7 @@ export default function QuizHistory() {
             )}
             {quiz.videoUrl && !quiz.isCompleted && quiz.watchedTill > 0 && (
               <Link 
-                to={`/video-study?url=${encodeURIComponent(quiz.videoUrl)}&start=${quiz.watchedTill}`} 
+                to={`/video-study?url=${encodeURIComponent(quiz.videoUrl)}&start=${Math.floor(quiz.watchedTill) + 1}`} 
                 className="flex items-center gap-1 text-warning hover:underline ml-2" 
                 onClick={(e) => e.stopPropagation()}
               >

@@ -5,8 +5,7 @@
    Flat Design Theme
    =============================== */
 
-@theme {
-  /* Colors */
+:root {
   --color-primary: #3B82F6;
   --color-secondary: #10B981;
   --color-accent: #F59E0B;
@@ -15,10 +14,35 @@
   --color-foreground: #111827;
   --color-background: #FFFFFF;
 
-  /* Status overrides */
   --color-success: #10B981;
   --color-warning: #F59E0B;
   --color-error: #EF4444;
+}
+
+.dark {
+  --color-primary: #3B82F6;
+  --color-secondary: #10B981;
+  --color-accent: #F59E0B;
+  --color-muted: #1F2937;
+  --color-border: #374151;
+  --color-foreground: #F9FAFB;
+  --color-background: #111827;
+}
+
+@theme {
+  /* Colors */
+  --color-primary: var(--color-primary);
+  --color-secondary: var(--color-secondary);
+  --color-accent: var(--color-accent);
+  --color-muted: var(--color-muted);
+  --color-border: var(--color-border);
+  --color-foreground: var(--color-foreground);
+  --color-background: var(--color-background);
+
+  /* Status overrides */
+  --color-success: var(--color-success);
+  --color-warning: var(--color-warning);
+  --color-error: var(--color-error);
 
   /* Typography */
   --font-sans: 'Outfit', sans-serif;

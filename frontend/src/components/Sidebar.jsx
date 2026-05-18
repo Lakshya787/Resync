@@ -1,10 +1,28 @@
 import { NavLink, Link } from "react-router-dom";
-import { useState } from "react";
-import { LayoutDashboard, Target, ListChecks, CheckSquare, Folder, Calendar, Map, Settings, Menu, Video, Trophy } from "lucide-react";
+import { useState, useEffect } from "react";
+import { LayoutDashboard, Target, ListChecks, CheckSquare, Folder, Calendar, Map, Settings, Menu, Video, Trophy, Moon, Sun, LogOut } from "lucide-react";
 
 export default function Sidebar() {
 
   const [expanded, setExpanded] = useState(true);
+  const [isDark, setIsDark] = useState(false);
+
+  useEffect(() => {
+    setIsDark(document.documentElement.classList.contains("dark"));
+  }, []);
+
+  const toggleTheme = () => {
+    const root = document.documentElement;
+    if (root.classList.contains("dark")) {
+      root.classList.remove("dark");
+      localStorage.setItem("theme", "light");
+      setIsDark(false);
+    } else {
+      root.classList.add("dark");
+      localStorage.setItem("theme", "dark");
+      setIsDark(true);
+    }
+  };
 
   const base =
     "flex items-center gap-3 rounded-md px-3 py-3 text-sm font-semibold transition-all duration-200";
@@ -89,7 +107,15 @@ export default function Sidebar() {
       </nav>
 
     {/* FOOTER */}
-      <div className="pt-4 border-t-2 border-border text-center">
+      <div className="pt-4 border-t-2 border-border flex flex-col gap-2">
+        <button
+          onClick={toggleTheme}
+          className={`w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm font-semibold transition-all duration-200 text-foreground/70 hover:text-foreground hover:bg-muted ${expanded ? "justify-start" : "justify-center"}`}
+        >
+          {isDark ? <Sun size={20} strokeWidth={2.5} /> : <Moon size={20} strokeWidth={2.5} />}
+          {expanded && <span>{isDark ? "Light Mode" : "Dark Mode"}</span>}
+        </button>
+
         <button
           onClick={async () => {
             try {
@@ -100,9 +126,10 @@ export default function Sidebar() {
             localStorage.removeItem("token");
             window.location.href = "/login";
           }}
-          className={`w-full flex items-center gap-3 text-xs font-bold text-foreground/50 hover:text-error transition uppercase tracking-widest ${expanded ? "justify-start" : "justify-center"}`}
+          className={`w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm font-semibold text-error/80 hover:text-error hover:bg-error/10 transition-all duration-200 uppercase tracking-widest ${expanded ? "justify-start" : "justify-center"}`}
         >
-          {expanded ? "Logout" : "X"}
+          <LogOut size={20} strokeWidth={2.5} />
+          {expanded && <span>Logout</span>}
         </button>
       </div>
 
