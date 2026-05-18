@@ -13,12 +13,14 @@ export const generateAI = async (prompt, maxRetries = 3) => {
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   let attempt = 0;
   
-  // Try multiple models to bypass model-specific rate limits
+  // Try multiple latest models to bypass model-specific rate limits and ensure we use the absolute newest versions
   const strategies = [
-    { name: "Primary Key / 1.5-Flash", ai: primaryAI, model: "gemini-1.5-flash" },
-    ...(fallbackAI ? [{ name: "Fallback Key / 1.5-Flash", ai: fallbackAI, model: "gemini-1.5-flash" }] : []),
-    { name: "Primary Key / 1.5-Flash-8B", ai: primaryAI, model: "gemini-1.5-flash-8b" },
-    ...(fallbackAI ? [{ name: "Fallback Key / 1.5-Flash-8B", ai: fallbackAI, model: "gemini-1.5-flash-8b" }] : []),
+    { name: "Primary Key / 2.5-Flash", ai: primaryAI, model: "gemini-2.5-flash" },
+    ...(fallbackAI ? [{ name: "Fallback Key / 2.5-Flash", ai: fallbackAI, model: "gemini-2.5-flash" }] : []),
+    { name: "Primary Key / 2.0-Flash", ai: primaryAI, model: "gemini-2.0-flash" },
+    ...(fallbackAI ? [{ name: "Fallback Key / 2.0-Flash", ai: fallbackAI, model: "gemini-2.0-flash" }] : []),
+    { name: "Primary Key / 1.5-Flash-Latest", ai: primaryAI, model: "gemini-1.5-flash-latest" },
+    ...(fallbackAI ? [{ name: "Fallback Key / 1.5-Flash-Latest", ai: fallbackAI, model: "gemini-1.5-flash-latest" }] : []),
   ];
 
   while (attempt < maxRetries) {
