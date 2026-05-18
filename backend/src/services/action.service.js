@@ -1,6 +1,7 @@
 import { Action } from "../models/action.model.js";
 import { UserActiveStep } from "../models/userActiveStep.model.js";
 import { generateAI } from "./gemini.service.js";
+import { QuizResult } from "../models/QuizResult.js";
 
 /* ======================================================
 GENERATE FIRST ACTION
@@ -105,6 +106,31 @@ export const generateNextAction = async (userActiveStepId) => {
 
   const history = previousActions.map(a => a.title);
 
+  const nextSequence = previousActions.length + 1;
+  let weaknessPromptStr = "";
+
+  if (nextSequence % 5 === 0) {
+    const userQuizzes = await QuizResult.find({ userId: activeStep.user.toString() });
+    let wrongTopics = [];
+    userQuizzes.forEach(q => {
+      if (q.wrongTopics && q.wrongTopics.length > 0) {
+        wrongTopics.push(...q.wrongTopics);
+      }
+    });
+
+    if (wrongTopics.length > 0) {
+      // Get unique weak topics
+      const uniqueWeaknesses = [...new Set(wrongTopics)].slice(0, 5).join(", ");
+      weaknessPromptStr = `
+CRITICAL: This is the user's ${nextSequence}th action. It MUST focus on REVISING their past WEAKNESSES.
+The user has previously failed quiz questions related to these topics: ${uniqueWeaknesses}
+Design this action specifically to review, practice, or study these weak areas within the context of the current step.`;
+    } else {
+      weaknessPromptStr = `
+CRITICAL: This is the user's ${nextSequence}th action. It MUST be a REVISION or MILESTONE action to consolidate everything they've learned in the previous actions before moving forward.`;
+    }
+  }
+
 const nextActionPrompt = `
 You are an expert learning coach generating structured daily tasks.
 
@@ -118,6 +144,8 @@ ${activeStep.step.description}
 
 PREVIOUS ACTIONS
 ${JSON.stringify(history)}
+${weaknessPromptStr}
+
 
 ACTION RULES
 
@@ -163,8 +191,6 @@ FORMAT
   if (!title) {
     throw new Error("AI action incomplete");
   }
-
-  const nextSequence = previousActions.length + 1;
 
   const action = await Action.create({
     user: activeStep.user,
