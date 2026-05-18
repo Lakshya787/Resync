@@ -278,11 +278,21 @@ const VideoStudy = () => {
       setSelectedOption(null);
     } else {
       setQuizState("results");
+      
+      let completed = true;
+      if (studyMode === "partial" && playerRef.current && playerRef.current.getDuration) {
+         const duration = playerRef.current.getDuration() || 0;
+         if (duration > 0 && currentTimeRef.current < duration * 0.95) {
+            completed = false;
+         }
+      }
+
       api.post("/quiz/result", {
         videoId, videoUrl,
         quizName: quizName.trim() || `Video Quiz - ${videoId}`,
         score, total: questions.length, wrongTopics, difficulty,
         detailedResults: userAnswers, date: new Date(), watchedTill: currentTimeRef.current || 0,
+        isCompleted: completed
       }).catch(console.error);
     }
   };
@@ -645,7 +655,7 @@ const VideoStudy = () => {
     return (
       <iframe
         className="absolute top-0 left-0 w-full h-full border-0"
-        src={`https://www.youtube.com/embed/${videoId}`}
+        src={`https://www.youtube.com/embed/${videoId}${startAt > 0 ? `?start=${startAt}` : ""}`}
         allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
         allowFullScreen
         title="YouTube Video"

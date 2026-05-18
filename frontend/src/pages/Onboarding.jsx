@@ -1,13 +1,16 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
+import { DotLottieReact } from '@lottiefiles/dotlottie-react';
 import api from "../Api";
 import Button from "../components/Button";
 import Card from "../components/Card";
 import Input from "../components/Input";
+import HappyM from "../assets/HappyM.lottie";
+import TalkingM from "../assets/TalkingM.lottie";
 
 export default function Onboarding() {
   const navigate = useNavigate();
-  const [step, setStep] = useState(1);
+  const [step, setStep] = useState(0); // 0 is Welcome step
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
@@ -48,20 +51,88 @@ export default function Onboarding() {
     }
   };
 
+  const getMascotData = () => {
+    if (loading) {
+      return {
+        lottie: TalkingM,
+        dialogue: "Give me a moment... I'm crafting a personalized roadmap just for you!"
+      };
+    }
+    switch(step) {
+      case 0:
+        return {
+          lottie: HappyM,
+          dialogue: "Welcome to Resync! I'm your AI sidekick. Let's set up your profile and create your first goal so you can start learning right away!"
+        };
+      case 1:
+        return {
+          lottie: TalkingM,
+          dialogue: "First, tell me a bit about yourself. What's your current education level or professional status? This helps me tailor the perfect roadmap for you!"
+        };
+      case 2:
+        return {
+          lottie: TalkingM,
+          dialogue: "Awesome! Now, what broad category fits your main goal? Are you trying to learn a skill, clear an exam, or advance your career?"
+        };
+      case 3:
+        return {
+          lottie: TalkingM,
+          dialogue: "Great choice! Let's get specific. What exactly do you want to achieve? Don't worry, we'll break it down into manageable steps."
+        };
+      case 4:
+        return {
+          lottie: TalkingM,
+          dialogue: "Almost done! How aggressively do you want to pursue this? Pick a pace that works for your schedule."
+        };
+      default:
+        return { lottie: HappyM, dialogue: "Let's go!" };
+    }
+  };
+
+  const mascotData = getMascotData();
+
   return (
-    <div className="max-w-2xl mx-auto py-12 px-4">
-      <Card bgColor="bg-background" className="border-4 border-primary">
-        <h1 className="text-3xl font-extrabold uppercase tracking-tight text-center mb-8">
-          Welcome to Resync
-        </h1>
+    <div className="max-w-5xl mx-auto py-12 px-4 flex flex-col md:flex-row gap-8 items-center md:items-start min-h-[80vh]">
+      
+      {/* MASCOT SECTION */}
+      <div className="w-full md:w-1/3 flex flex-col items-center sticky top-12">
+        <div className="w-64 h-64 mb-4 relative">
+          <DotLottieReact
+            src={mascotData.lottie}
+            loop
+            autoplay
+            className="w-full h-full object-contain drop-shadow-xl"
+          />
+        </div>
+        
+        {/* Dialogue Box */}
+        <div className="relative bg-background border-4 border-primary rounded-2xl p-6 shadow-lg w-full">
+          {/* Arrow pointing up */}
+          <div className="absolute -top-4 left-1/2 -translate-x-1/2 w-0 h-0 border-l-[16px] border-l-transparent border-b-[16px] border-b-primary border-r-[16px] border-r-transparent"></div>
+          <div className="absolute -top-3 left-1/2 -translate-x-1/2 w-0 h-0 border-l-[12px] border-l-transparent border-b-[12px] border-b-background border-r-[12px] border-r-transparent"></div>
+          
+          <p className="text-foreground font-bold text-lg leading-relaxed text-center">
+            "{mascotData.dialogue}"
+          </p>
+        </div>
+      </div>
+
+      {/* FORM SECTION */}
+      <div className="w-full md:w-2/3">
+        <Card bgColor="bg-background" className="border-4 border-primary w-full h-full">
+          <h1 className="text-3xl font-extrabold uppercase tracking-tight text-center mb-8">
+            {step === 0 ? "Let's Get Started" : "Your Profile"}
+          </h1>
 
         {/* PROGRESS BAR */}
-        <div className="w-full bg-muted rounded-full h-3 mb-8 overflow-hidden">
-          <div
-            className="bg-primary h-full transition-all duration-300 ease-in-out"
-            style={{ width: `${(step / 4) * 100}%` }}
-          ></div>
-        </div>
+        {step > 0 && (
+          <div className="w-full bg-muted rounded-full h-3 mb-8 overflow-hidden">
+            <div
+              className="bg-primary h-full transition-all duration-300 ease-in-out"
+              style={{ width: `${(step / 4) * 100}%` }}
+            ></div>
+          </div>
+        )}
 
         {error && (
           <div className="bg-error/20 text-error font-bold p-4 rounded-md mb-6 uppercase tracking-wider text-sm border-2 border-error">
@@ -69,23 +140,34 @@ export default function Onboarding() {
           </div>
         )}
 
+        {/* STEP 0: Welcome */}
+        {step === 0 && (
+          <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 flex flex-col items-center text-center">
+            <p className="text-foreground/70 font-bold text-lg mb-4">
+              We're so glad you're here. Let's set up your profile and your first goal. It will only take a minute!
+            </p>
+            <Button onClick={handleNext} className="w-full max-w-xs text-lg py-4">LET'S GO!</Button>
+          </div>
+        )}
+
         {/* STEP 1: Education */}
         {step === 1 && (
           <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4">
             <div>
-              <h2 className="text-2xl font-extrabold uppercase mb-2">Tell us about yourself</h2>
+              <h2 className="text-2xl font-extrabold uppercase mb-2">Education / Status</h2>
               <p className="text-foreground/70 font-medium">
-                What is your current education level or professional status? This helps us tailor your roadmap.
+                e.g., High School, College Student, Working Professional
               </p>
             </div>
             
             <Input
-              placeholder="e.g. High School, College Student, Working Professional"
+              placeholder="Your current status..."
               value={education}
               onChange={(e) => setEducation(e.target.value)}
             />
 
-            <div className="flex justify-end pt-4">
+            <div className="flex justify-between pt-4">
+              <Button onClick={handlePrev} variant="outline">BACK</Button>
               <Button onClick={handleNext} disabled={!education.trim()}>NEXT STEP</Button>
             </div>
           </div>
@@ -169,9 +251,6 @@ export default function Onboarding() {
           <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4">
             <div>
               <h2 className="text-2xl font-extrabold uppercase mb-2">Set your pace</h2>
-              <p className="text-foreground/70 font-medium">
-                How aggressively do you want to pursue this goal?
-              </p>
             </div>
             
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -210,7 +289,8 @@ export default function Onboarding() {
             )}
           </div>
         )}
-      </Card>
+        </Card>
+      </div>
     </div>
   );
 }

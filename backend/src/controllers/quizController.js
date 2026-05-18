@@ -23,7 +23,7 @@ export const generateQuiz = async (req, res) => {
 
 export const saveResult = async (req, res) => {
   try {
-    const { videoId, videoUrl, quizName, detailedResults, score, total, wrongTopics, difficulty, date, watchedTill } = req.body;
+    const { videoId, videoUrl, quizName, detailedResults, score, total, wrongTopics, difficulty, date, watchedTill, isCompleted } = req.body;
 
     const newResult = new QuizResult({
       userId: req.user ? req.user._id : null,
@@ -36,6 +36,7 @@ export const saveResult = async (req, res) => {
       wrongTopics: wrongTopics || [],
       difficulty: difficulty || "Medium",
       watchedTill: watchedTill || 0,
+      isCompleted: isCompleted || false,
       date: date || new Date()
     });
 
