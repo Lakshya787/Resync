@@ -55,6 +55,7 @@ const VideoStudy = () => {
   const [userAnswers, setUserAnswers]                     = useState([]);
 
   // YouTube player (partial mode only)
+  const wrapperRef      = useRef(null);
   const playerRef       = useRef(null);
   const intervalRef     = useRef(null);
   const sessionStartRef = useRef(0);
@@ -74,7 +75,9 @@ const VideoStudy = () => {
   useEffect(() => {
     clearInterval(intervalRef.current);
     if (playerRef.current?.destroy) {
-      playerRef.current.destroy();
+      try {
+        playerRef.current.destroy();
+      } catch (e) {}
       playerRef.current = null;
     }
     setWatchedSeconds(0);
@@ -84,19 +87,24 @@ const VideoStudy = () => {
     if (!videoId || studyMode !== "partial") return;
 
     const initPlayer = () => {
-      if (!document.getElementById("yt-player")) return;
+      // Create an isolated container for the iframe so React doesn't overwrite it
+      if (wrapperRef.current) {
+        wrapperRef.current.innerHTML = '<div id="yt-player"></div>';
+      }
+      
       playerRef.current = new window.YT.Player("yt-player", {
         videoId,
         playerVars: { autoplay: 0, modestbranding: 1, rel: 0 },
         events: {
           onReady: (e) => {
-            sessionStartRef.current = e.target.getCurrentTime();
+            sessionStartRef.current = e.target.getCurrentTime() || 0;
             currentTimeRef.current  = sessionStartRef.current;
             intervalRef.current = setInterval(() => {
-              if (!playerRef.current?.getCurrentTime) return;
-              const t = playerRef.current.getCurrentTime();
-              currentTimeRef.current = t;
-              setWatchedSeconds(Math.max(0, Math.floor(t - sessionStartRef.current)));
+              if (playerRef.current && playerRef.current.getCurrentTime) {
+                const t = playerRef.current.getCurrentTime();
+                currentTimeRef.current = t;
+                setWatchedSeconds(Math.max(0, Math.floor(t - sessionStartRef.current)));
+              }
             }, 1000);
           },
         },
