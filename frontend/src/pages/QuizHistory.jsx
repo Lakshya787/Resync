@@ -1,3 +1,6 @@
+import { useState, useEffect } from "react";
+import Api from "../Api.js";
+import { Link } from "react-router-dom";
 import { Brain, Trophy, AlertCircle, Calendar, ChevronDown, ChevronUp, PlayCircle, Trash2, Clock, RotateCcw, FastForward } from "lucide-react";
 
 export default function QuizHistory() {
