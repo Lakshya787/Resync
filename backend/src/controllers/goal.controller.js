@@ -355,6 +355,36 @@ OUTPUT FORMAT
       newGoal.roadmap = recommendations.roadmap || [];
       newGoal.roadmapId = recommendations.session_id || null;
       await newGoal.save();
+    } else {
+      // FALLBACK: Generate roadmap via Gemini if Python API fails
+      try {
+        const fallbackPrompt = `
+You are an expert curriculum designer. The user wants to learn: "${name}".
+Description: ${description || "No description provided."}
+Education Level: ${userEducation}
+Pace Preference: ${pacePreference} (Slow = Casual, Medium = Consistent, Fast = Intense)
+
+Generate a high-level step-by-step roadmap for this goal tailored to their pace preference.
+Return ONLY a JSON array of objects with this structure, no markdown or text:
+[
+  {
+    "step_number": 1,
+    "title": "...",
+    "description": "...",
+    "difficulty": "Beginner",
+    "concepts": ["concept1", "concept2"],
+    "video_urls": []
+  }
+]
+Limit to 5 steps.
+`;
+        const fallbackRaw = await generateAI(fallbackPrompt);
+        const fallbackRoadmap = JSON.parse(fallbackRaw);
+        newGoal.roadmap = fallbackRoadmap;
+        await newGoal.save();
+      } catch (fallbackErr) {
+        console.error("Fallback roadmap generation failed:", fallbackErr.message);
+      }
     }
 
     const { title, description: stepDesc, type, timeInHours } = parsed;
