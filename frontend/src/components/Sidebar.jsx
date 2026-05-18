@@ -26,7 +26,7 @@ export default function Sidebar() {
     { name: "Calendar", path: "/calendar", icon: Calendar },
     { name: "Roadmap", path: "/roadmap", icon: Map },
     { name: "Video Study", path: "/video-study", icon: Video }, // NEW
-    { name: "Quiz History", path: "/quiz-history", icon: Trophy },
+    { name: "Watch History", path: "/quiz-history", icon: Trophy },
 
     // system
     { name: "Settings", path: "/settings", icon: Settings }

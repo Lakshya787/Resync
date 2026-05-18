@@ -61,6 +61,24 @@ const VideoStudy = () => {
   const sessionStartRef = useRef(0);
   const currentTimeRef  = useRef(0);
   const [watchedSeconds, setWatchedSeconds] = useState(0);
+  const [startAt, setStartAt] = useState(0);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const qUrl = params.get("url");
+    const qStart = params.get("start");
+    if (qUrl) {
+      setUrlInput(qUrl);
+      const id = extractVideoId(qUrl);
+      if (id) {
+        setVideoId(id);
+        setVideoUrl(qUrl);
+      }
+    }
+    if (qStart) {
+      setStartAt(parseInt(qStart, 10) || 0);
+    }
+  }, []);
 
   // ── Load YouTube IFrame API script once ──────────────────────────────────
   useEffect(() => {
@@ -94,7 +112,7 @@ const VideoStudy = () => {
       
       playerRef.current = new window.YT.Player("yt-player", {
         videoId,
-        playerVars: { autoplay: 0, modestbranding: 1, rel: 0 },
+        playerVars: { autoplay: 0, modestbranding: 1, rel: 0, start: startAt },
         events: {
           onReady: (e) => {
             sessionStartRef.current = e.target.getCurrentTime() || 0;
@@ -264,7 +282,7 @@ const VideoStudy = () => {
         videoId, videoUrl,
         quizName: quizName.trim() || `Video Quiz - ${videoId}`,
         score, total: questions.length, wrongTopics, difficulty,
-        detailedResults: userAnswers, date: new Date(),
+        detailedResults: userAnswers, date: new Date(), watchedTill: currentTimeRef.current || 0,
       }).catch(console.error);
     }
   };

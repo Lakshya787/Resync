@@ -46,6 +46,10 @@ const quizResultSchema = new mongoose.Schema(
       enum: ["easy", "medium", "hard", "Easy", "Medium", "Hard"],
       default: "Medium",
     },
+    watchedTill: {
+      type: Number,
+      default: 0,
+    },
     date: {
       type: Date,
       default: Date.now,

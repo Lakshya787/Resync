@@ -1,13 +1,22 @@
 import { useState, useEffect } from "react";
 import Api from "../Api.js";
 import { Link } from "react-router-dom";
-import { Brain, Trophy, AlertCircle, Calendar, ChevronDown, ChevronUp, PlayCircle, Trash2 } from "lucide-react";
+import { Brain, Trophy, AlertCircle, Calendar, ChevronDown, ChevronUp, PlayCircle, Trash2, Clock, RotateCcw } from "lucide-react";
 
 export default function QuizHistory() {
   const [history, setHistory] = useState([]);
   const [analysis, setAnalysis] = useState(null);
   const [loading, setLoading] = useState(true);
   const [expandedId, setExpandedId] = useState(null);
+
+  const fmtTime = (secs) => {
+    if (!secs) return "Full Video";
+    const s = Math.floor(secs);
+    const m = Math.floor(s / 60);
+    const h = Math.floor(m / 60);
+    if (h > 0) return `${h}:${String(m % 60).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+    return `${m}:${String(s % 60).padStart(2, "0")}`;
+  };
 
   useEffect(() => {
     fetchData();
@@ -70,10 +79,10 @@ export default function QuizHistory() {
     <div className="p-8 max-w-6xl mx-auto space-y-8 animate-fade-in">
       <header className="mb-8">
         <h1 className="text-4xl font-black text-foreground uppercase tracking-tighter mb-2">
-          Quiz Records
+          Watch History & Quizzes
         </h1>
         <p className="text-foreground/70 font-semibold">
-          Review your past performances and AI-driven weakness analysis.
+          Review your past watch sessions, performances, and AI-driven weakness analysis.
         </p>
       </header>
 
@@ -119,8 +128,8 @@ export default function QuizHistory() {
       {/* History List */}
       <section>
         <h2 className="text-2xl font-black text-foreground uppercase tracking-widest mb-6 flex items-center gap-2">
-          <Trophy className="text-secondary" />
-          Recent Quizzes
+          <Clock className="text-secondary" />
+          Recent Watch History
         </h2>
 
         {history.length === 0 ? (
@@ -137,8 +146,11 @@ export default function QuizHistory() {
                 >
                   <div className="flex-1">
                     <h3 className="text-lg font-bold text-foreground line-clamp-1">{quiz.quizName || "Video Quiz"}</h3>
-                    <div className="flex items-center gap-4 text-sm font-semibold text-foreground/60 mt-1">
+                    <div className="flex items-center gap-4 text-sm font-semibold text-foreground/60 mt-1 flex-wrap">
                       <span className="flex items-center gap-1"><Calendar size={14} /> {new Date(quiz.date).toLocaleDateString()}</span>
+                      {quiz.watchedTill !== undefined && (
+                         <span className="flex items-center gap-1"><Clock size={14} /> Watched: {fmtTime(quiz.watchedTill)}</span>
+                      )}
                       {quiz.videoUrl && (
                         <Link 
                           to={`/viewer?url=${encodeURIComponent(quiz.videoUrl)}`} 
@@ -146,6 +158,15 @@ export default function QuizHistory() {
                           onClick={(e) => e.stopPropagation()}
                         >
                           <PlayCircle size={14} /> Source Video
+                        </Link>
+                      )}
+                      {quiz.videoUrl && (
+                        <Link 
+                          to={`/video-study?url=${encodeURIComponent(quiz.videoUrl)}`} 
+                          className="flex items-center gap-1 text-secondary hover:underline ml-2" 
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <RotateCcw size={14} /> Reattempt Quiz
                         </Link>
                       )}
                     </div>
