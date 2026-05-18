@@ -4,7 +4,6 @@ const primaryAI = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,
 });
 
-// Only initialize fallback if key exists
 const fallbackAI = process.env.GEMINI_API_KEY_1 ? new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY_1,
 }) : null;
@@ -12,20 +11,24 @@ const fallbackAI = process.env.GEMINI_API_KEY_1 ? new GoogleGenAI({
 export const generateAI = async (prompt, maxRetries = 3) => {
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   let attempt = 0;
-  
-  // Try multiple latest models to bypass model-specific rate limits and ensure we use the absolute newest versions
+
+  // Models ordered newest → oldest; Gemini 3 Flash is the current default.
+  // gemini-2.0-flash is restricted to existing customers as of March 2026 —
+  // kept as last resort but will 404 on new projects.
   const strategies = [
-    { name: "Primary Key / 2.5-Flash", ai: primaryAI, model: "gemini-2.5-flash" },
+    { name: "Primary Key / 3-Flash",          ai: primaryAI,  model: "gemini-3-flash-preview" },
+    ...(fallbackAI ? [{ name: "Fallback Key / 3-Flash",   ai: fallbackAI, model: "gemini-3-flash-preview" }] : []),
+    { name: "Primary Key / 3.1-Flash-Lite",   ai: primaryAI,  model: "gemini-3.1-flash-lite-preview" },
+    ...(fallbackAI ? [{ name: "Fallback Key / 3.1-Flash-Lite", ai: fallbackAI, model: "gemini-3.1-flash-lite-preview" }] : []),
+    { name: "Primary Key / 2.5-Flash",        ai: primaryAI,  model: "gemini-2.5-flash" },
     ...(fallbackAI ? [{ name: "Fallback Key / 2.5-Flash", ai: fallbackAI, model: "gemini-2.5-flash" }] : []),
-    { name: "Primary Key / 2.0-Flash", ai: primaryAI, model: "gemini-2.0-flash" },
+    { name: "Primary Key / 2.0-Flash",        ai: primaryAI,  model: "gemini-2.0-flash" },
     ...(fallbackAI ? [{ name: "Fallback Key / 2.0-Flash", ai: fallbackAI, model: "gemini-2.0-flash" }] : []),
-    { name: "Primary Key / 1.5-Flash-Latest", ai: primaryAI, model: "gemini-1.5-flash-latest" },
-    ...(fallbackAI ? [{ name: "Fallback Key / 1.5-Flash-Latest", ai: fallbackAI, model: "gemini-1.5-flash-latest" }] : []),
   ];
 
   while (attempt < maxRetries) {
     let lastError = null;
-    
+
     for (const strategy of strategies) {
       try {
         console.log(`[Attempt ${attempt + 1}] Trying AI Strategy: ${strategy.name}...`);
@@ -39,24 +42,23 @@ export const generateAI = async (prompt, maxRetries = 3) => {
         lastError = err;
       }
     }
-    
+
     attempt++;
     if (attempt >= maxRetries) {
       console.error("All AI strategies and retries failed.");
       throw lastError;
     }
-    
-    // Attempt to parse "retry in X.XXs" from error message
-    let delayMs = 15000; // default 15s wait
+
+    let delayMs = 15000;
     const retryMatch = lastError?.message?.match(/retry in (\d+(?:\.\d+)?)s/);
-    if (retryMatch && retryMatch[1]) {
+    if (retryMatch?.[1]) {
       delayMs = Math.ceil(parseFloat(retryMatch[1]) * 1000) + 1000;
     } else if (lastError?.status === 429 || lastError?.message?.includes("429") || lastError?.message?.includes("Quota")) {
-      delayMs = 15000 * attempt; 
+      delayMs = 15000 * attempt;
     } else {
       delayMs = 2000 * attempt;
     }
-    
+
     console.log(`All models hit limits. Waiting ${delayMs}ms before retrying (Attempt ${attempt + 1}/${maxRetries})...`);
     await sleep(delayMs);
   }
