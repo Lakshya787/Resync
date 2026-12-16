@@ -3,28 +3,23 @@ import { User } from "../models/user.model.js";
 
 export const authMiddleware = async (req, res, next) => {
   try {
-    let token;
+    const token = req.cookies?.token;
 
-    // 1️⃣ Get token from cookie or authorization header
-    if (req.cookies && req.cookies.token) {
-      token = req.cookies.token;
-    } else if (req.headers.authorization && req.headers.authorization.startsWith("Bearer ")) {
-      token = req.headers.authorization.split(" ")[1];
-    }
-
-    // 2️⃣ If no token → Unauthorized
-    if (!token) {
+    // 1️⃣ If no HttpOnly cookie token → Unauthorized
+    if (!token || typeof token !== "string") {
       return res.status(401).json({
         success: false,
         message: "Not authorized, no token"
       });
     }
 
-    // 3️⃣ Verify token
+    // 2️⃣ Verify token
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
-    // 4️⃣ Get user (without password)
-    const user = await User.findById(decoded.userId).select("-password");
+    // 3️⃣ Get user (excluding sensitive auth fields)
+    const user = await User.findById(decoded.userId).select(
+      "-password -verificationToken -verificationTokenExpiresAt -resetPasswordToken -resetPasswordExpiresAt"
+    );
 
     if (!user) {
       return res.status(401).json({
@@ -33,7 +28,18 @@ export const authMiddleware = async (req, res, next) => {
       });
     }
 
-    // 5️⃣ Optional: block unverified users
+    // 4️⃣ Check tokenVersion for server-side session invalidation
+    if (
+      typeof decoded.tokenVersion !== "number" ||
+      decoded.tokenVersion !== (user.tokenVersion ?? 0)
+    ) {
+      return res.status(401).json({
+        success: false,
+        message: "Not authorized, session invalidated"
+      });
+    }
+
+    // 5️⃣ Block unverified users
     if (!user.isVerified) {
       return res.status(403).json({
         success: false,

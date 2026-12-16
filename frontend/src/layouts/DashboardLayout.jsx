@@ -4,47 +4,88 @@ import Sidebar from "../components/Sidebar";
 import Footer from "../components/Footer";
 import UserStatus from "../components/UserStatus";
 import MascotWidget from "../components/MascotWidget";
+import Button from "../components/Button";
 import api from "../Api";
 
 export default function DashboardLayout() {
   const [dashboard, setDashboard] = useState(null);
+  const [guardStatus, setGuardStatus] = useState("loading"); // loading | ready | error
+  const [guardError, setGuardError] = useState("");
+  const [retryKey, setRetryKey] = useState(0);
   const navigate = useNavigate();
   const location = useLocation();
 
   useEffect(() => {
-    // If no token at all, kick to login immediately
-    const token = localStorage.getItem("token");
-    if (!token) {
-      navigate("/login", { replace: true, state: { from: location.pathname } });
-      return;
-    }
+    let active = true;
 
-    const fetchDashboard = async () => {
+    const verifyAndLoad = async () => {
       try {
+        await api.get("/auth/me");
+        if (!active) return;
+
         const res = await api.get("/dashboard");
+        if (!active) return;
+
         if (res.data.success) {
           const dashData = res.data.data;
           setDashboard(dashData);
-          
+
           if (dashData.totalGoals === 0 && location.pathname !== "/onboarding") {
             navigate("/onboarding", { replace: true });
           } else if (dashData.totalGoals > 0 && location.pathname === "/onboarding") {
             navigate("/home", { replace: true });
           }
         }
+        setGuardStatus("ready");
       } catch (err) {
-        // 401 = token expired or invalid → clear it and redirect
+        if (!active) return;
         if (err.response?.status === 401 || err.response?.status === 403) {
-          localStorage.removeItem("token");
           navigate("/login", { replace: true, state: { from: location.pathname } });
         } else {
-          console.error(err);
+          setGuardError(
+            err.response?.data?.message || "Unable to verify your session. Please try again."
+          );
+          setGuardStatus("error");
         }
       }
     };
 
-    fetchDashboard();
-  }, []);
+    verifyAndLoad();
+
+    return () => {
+      active = false;
+    };
+  }, [location.pathname, navigate, retryKey]);
+
+  if (guardStatus === "loading") {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background text-foreground font-bold uppercase tracking-widest text-sm">
+        Checking session…
+      </div>
+    );
+  }
+
+  if (guardStatus === "error") {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background text-foreground px-4">
+        <div className="max-w-md w-full border-2 border-border rounded-lg p-8 text-center space-y-4">
+          <h2 className="text-xl font-extrabold uppercase tracking-tight text-error">
+            Connection Error
+          </h2>
+          <p className="text-sm font-medium text-foreground/70">{guardError}</p>
+          <Button
+            onClick={() => {
+              setGuardStatus("loading");
+              setRetryKey((k) => k + 1);
+            }}
+            variant="primary"
+          >
+            Retry
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-screen bg-background text-foreground">

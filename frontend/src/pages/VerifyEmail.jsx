@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
-import axios from "axios";
+import api from "../Api.js";
 import Button from "../components/Button";
 import Card from "../components/Card";
 
@@ -9,39 +9,57 @@ export default function VerifyEmailPage() {
   const navigate = useNavigate();
 
   const token = searchParams.get("token");
-  const [status, setStatus] = useState("loading"); // loading | success | error
-  const [message, setMessage] = useState("");
+  const [status, setStatus] = useState(token ? "idle" : "error"); // idle | loading | success | error
+  const [message, setMessage] = useState(token ? "" : "Missing token");
+  const redirectTimeoutRef = useRef(null);
 
   useEffect(() => {
-    const verify = async () => {
-      if (!token) {
-        setStatus("error");
-        setMessage("Missing token");
-        return;
-      }
-
-      try {
-        const res = await axios.get(`${import.meta.env.VITE_API_URL}/api/v1/auth/verify-email?token=${token}`);
-        setStatus("success");
-        setMessage(res.data?.message || "Email verified successfully");
-        setTimeout(() => navigate("/login"), 3000);
-      } catch (err) {
-        setStatus("error");
-        setMessage(err.response?.data?.message || "Invalid or expired token");
+    return () => {
+      if (redirectTimeoutRef.current) {
+        clearTimeout(redirectTimeoutRef.current);
       }
     };
+  }, []);
 
-    verify();
-  }, [token, navigate]);
+  const handleVerify = async () => {
+    if (!token) {
+      setStatus("error");
+      setMessage("Missing token");
+      return;
+    }
+
+    try {
+      setStatus("loading");
+      const res = await api.post("/auth/verify-email", {
+        token,
+      });
+      setStatus("success");
+      setMessage(res.data?.message || "Email verified successfully");
+      redirectTimeoutRef.current = setTimeout(() => navigate("/login"), 3000);
+    } catch (err) {
+      setStatus("error");
+      setMessage(err.response?.data?.message || "Invalid or expired token");
+    }
+  };
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-muted text-foreground px-4">
       <div className="max-w-md w-full">
         <Card bgColor="bg-background" className="text-center">
-          {status === "loading" && (
+          {(status === "idle" || status === "loading") && (
             <>
-              <h2 className="text-2xl font-extrabold mb-2 uppercase tracking-tight">Verifying your email…</h2>
-              <p className="text-foreground/70 font-medium">Please wait a moment.</p>
+              <h2 className="text-2xl font-extrabold mb-2 uppercase tracking-tight">Verify Your Email</h2>
+              <p className="text-foreground/70 font-medium mb-6">
+                Click the button below to complete your email verification.
+              </p>
+              <Button
+                onClick={handleVerify}
+                disabled={status === "loading"}
+                variant="primary"
+                className="w-full"
+              >
+                {status === "loading" ? "VERIFYING…" : "Verify email"}
+              </Button>
             </>
           )}
 

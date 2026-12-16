@@ -6,6 +6,7 @@ const userSchema = new mongoose.Schema(
   username: {
     type: String,
     required: true,
+    unique: true,
     trim: true
   },
 
@@ -41,6 +42,11 @@ const userSchema = new mongoose.Schema(
   isVerified: {
     type: Boolean,
     default: false
+  },
+
+  tokenVersion: {
+    type: Number,
+    default: 0
   },
 
   level: {

@@ -58,10 +58,10 @@ export const getActiveStep = async (req, res) => {
     });
 
   } catch (error) {
-
+    console.error("Step controller error:", error);
     return res.status(500).json({
       success: false,
-      message: error.message
+      message: "Internal server error"
     });
 
   }
@@ -153,10 +153,10 @@ export const completeStep = async (req, res) => {
     });
 
   } catch (error) {
-
+    console.error("Step controller error:", error);
     return res.status(500).json({
       success: false,
-      message: error.message
+      message: "Internal server error"
     });
 
   }
@@ -224,10 +224,10 @@ export const getStepHistory = async (req, res) => {
     });
 
   } catch (error) {
-
+    console.error("Step controller error:", error);
     return res.status(500).json({
       success: false,
-      message: error.message
+      message: "Internal server error"
     });
 
   }
@@ -472,10 +472,10 @@ FORMAT
 
 
   } catch (error) {
-
+    console.error("Step controller error:", error);
     return res.status(500).json({
       success: false,
-      message: error.message
+      message: "Internal server error"
     });
 
   }

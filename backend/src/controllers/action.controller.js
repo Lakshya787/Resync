@@ -36,10 +36,10 @@ export const getActiveAction = async (req, res) => {
     });
 
   } catch (error) {
-
+    console.error("Action controller error:", error);
     return res.status(500).json({
       success: false,
-      message: error.message
+      message: "Internal server error"
     });
 
   }
@@ -89,10 +89,10 @@ export const startSession = async (req, res) => {
     });
 
   } catch (error) {
-
+    console.error("Action controller error:", error);
     return res.status(500).json({
       success: false,
-      message: error.message
+      message: "Internal server error"
     });
 
   }
@@ -142,10 +142,10 @@ export const stopSession = async (req, res) => {
     });
 
   } catch (error) {
-
+    console.error("Action controller error:", error);
     return res.status(500).json({
       success: false,
-      message: error.message
+      message: "Internal server error"
     });
 
   }
@@ -218,10 +218,10 @@ export const completeAction = async (req, res) => {
     });
 
   } catch (error) {
-
+    console.error("Action controller error:", error);
     return res.status(500).json({
       success: false,
-      message: error.message
+      message: "Internal server error"
     });
 
   }
@@ -249,10 +249,10 @@ export const getActionHistory = async (req, res) => {
     });
 
   } catch (error) {
-
+    console.error("Action controller error:", error);
     return res.status(500).json({
       success: false,
-      message: error.message
+      message: "Internal server error"
     });
 
   }

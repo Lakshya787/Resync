@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import { generateAI, parseGeminiJSON } from "../services/gemini.service.js";
 import { generateQuizPrompt, weaknessAnalysisPrompt } from "../prompts/quizPrompts.js";
 import { QuizResult } from "../models/QuizResult.js";
@@ -16,8 +17,8 @@ export const generateQuiz = async (req, res) => {
 
     return res.status(200).json({ success: true, questions });
   } catch (error) {
-    console.error("Quiz Generation Error:", error.message);
-    return res.status(500).json({ success: false, message: "Failed to generate quiz", error: error.message });
+    console.error("Quiz Generation Error:", error);
+    return res.status(500).json({ success: false, message: "Failed to generate quiz" });
   }
 };
 
@@ -26,7 +27,7 @@ export const saveResult = async (req, res) => {
     const { videoId, videoUrl, quizName, detailedResults, score, total, wrongTopics, difficulty, date, watchedTill, isCompleted } = req.body;
 
     const newResult = new QuizResult({
-      userId: req.user ? req.user._id : null,
+      userId: req.user._id.toString(),
       videoId,
       videoUrl,
       quizName: quizName || "Video Quiz",
@@ -44,29 +45,29 @@ export const saveResult = async (req, res) => {
 
     return res.status(201).json({ success: true, result: newResult });
   } catch (error) {
-    console.error("Save Quiz Result Error:", error.message);
-    return res.status(500).json({ success: false, message: "Failed to save quiz result", error: error.message });
+    console.error("Save Quiz Result Error:", error);
+    return res.status(500).json({ success: false, message: "Failed to save quiz result" });
   }
 };
 
 export const getHistory = async (req, res) => {
   try {
-    // If you add authMiddleware, filter by req.user._id. 
-    // Without it, this will safely fetch global quiz history.
-    const query = req.user ? { userId: req.user._id } : {};
-    const history = await QuizResult.find(query).sort({ createdAt: -1 }).limit(20);
+    const history = await QuizResult.find({ userId: req.user._id.toString() })
+      .sort({ createdAt: -1 })
+      .limit(20);
     
     return res.status(200).json({ success: true, history });
   } catch (error) {
-    console.error("Get Quiz History Error:", error.message);
-    return res.status(500).json({ success: false, message: "Failed to get quiz history", error: error.message });
+    console.error("Get Quiz History Error:", error);
+    return res.status(500).json({ success: false, message: "Failed to get quiz history" });
   }
 };
 
 export const analyzeWeaknesses = async (req, res) => {
   try {
-    const query = req.user ? { userId: req.user._id } : {};
-    const lastQuizzes = await QuizResult.find(query).sort({ createdAt: -1 }).limit(10);
+    const lastQuizzes = await QuizResult.find({ userId: req.user._id.toString() })
+      .sort({ createdAt: -1 })
+      .limit(10);
 
     if (!lastQuizzes || lastQuizzes.length === 0) {
       return res.status(200).json({
@@ -116,21 +117,23 @@ export const analyzeWeaknesses = async (req, res) => {
     });
 
   } catch (error) {
-    console.error("Analyze Weaknesses Error:", error.message);
-    return res.status(500).json({ success: false, message: "Failed to analyze weaknesses", error: error.message });
+    console.error("Analyze Weaknesses Error:", error);
+    return res.status(500).json({ success: false, message: "Failed to analyze weaknesses" });
   }
 };
 
 export const deleteQuizRecord = async (req, res) => {
   try {
     const { id } = req.params;
-    
-    const query = { _id: id };
-    if (req.user) {
-      query.userId = req.user._id;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ success: false, message: "Invalid quiz record ID" });
     }
 
-    const deletedRecord = await QuizResult.findOneAndDelete(query);
+    const deletedRecord = await QuizResult.findOneAndDelete({
+      _id: id,
+      userId: req.user._id.toString()
+    });
 
     if (!deletedRecord) {
       return res.status(404).json({ success: false, message: "Quiz record not found or not authorized to delete" });
@@ -138,8 +141,8 @@ export const deleteQuizRecord = async (req, res) => {
 
     return res.status(200).json({ success: true, message: "Quiz record deleted successfully" });
   } catch (error) {
-    console.error("Delete Quiz Record Error:", error.message);
-    return res.status(500).json({ success: false, message: "Failed to delete quiz record", error: error.message });
+    console.error("Delete Quiz Record Error:", error);
+    return res.status(500).json({ success: false, message: "Failed to delete quiz record" });
   }
 };
 

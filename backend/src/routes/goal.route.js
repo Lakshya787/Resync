@@ -9,12 +9,13 @@ import {
 } from "../controllers/goal.controller.js";
 
 import { authMiddleware } from "../middlewares/auth.middleware.js";
+import { aiRateLimiter } from "../middlewares/rateLimit.middleware.js";
 
 const goalRouter = express.Router();
 
 goalRouter.get("/", authMiddleware, getGoals);
 
-goalRouter.post("/create", authMiddleware, createGoal);
+goalRouter.post("/create", authMiddleware, aiRateLimiter, createGoal);
 
 goalRouter.post("/select", authMiddleware, selectGoal);
 

@@ -1,6 +1,6 @@
 import axios from "axios";
 
-export const sendEmail = async ({ to, subject, html }) => {
+export const sendEmail = async ({ to, subject, text, html }) => {
   try {
     const response = await axios.post(
       "https://api.brevo.com/v3/smtp/email",
@@ -15,6 +15,7 @@ export const sendEmail = async ({ to, subject, html }) => {
           },
         ],
         subject: subject,
+        ...(text ? { textContent: text } : {}),
         htmlContent: html,
       },
       {
@@ -27,10 +28,12 @@ export const sendEmail = async ({ to, subject, html }) => {
     );
 
     console.log("Email sent:", response.data);
+    return response.data;
   } catch (error) {
     console.error(
       "Brevo Error:",
       error.response?.data || error.message
     );
+    throw error;
   }
 };

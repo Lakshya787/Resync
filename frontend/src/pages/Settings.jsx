@@ -1,8 +1,16 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import api from "../Api.js";
 import Card from "../components/Card";
 import Button from "../components/Button";
 import Input from "../components/Input";
+
+const EDUCATION_OPTIONS = [
+  { value: "class_10", label: "Class 10" },
+  { value: "class_12", label: "Class 12" },
+  { value: "btech", label: "BTech" },
+  { value: "bachelors", label: "Bachelor's" },
+  { value: "masters", label: "Master's" },
+];
 
 export default function Settings() {
 
@@ -24,6 +32,24 @@ export default function Settings() {
   const [profileMsg, setProfileMsg]   = useState(null);
   const [passwordMsg, setPasswordMsg] = useState(null);
 
+  useEffect(() => {
+    let active = true;
+
+    api.get("/auth/me")
+      .then((res) => {
+        if (!active || !res.data?.user) return;
+        const { fullname = "", email = "", education = "" } = res.data.user;
+        setForm({ fullname, email, education });
+      })
+      .catch((err) => {
+        console.error("Failed to load user profile:", err);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const handleChange = (e) => {
     setForm((prev) => ({ ...prev, [e.target.name]: e.target.value }));
   };
@@ -41,7 +67,10 @@ export default function Settings() {
 
     try {
       setProfileLoading(true);
-      await api.patch("/user/profile", form);
+      await api.patch("/user/update-profile", {
+        fullname: form.fullname,
+        education: form.education,
+      });
       setProfileMsg({ type: "success", text: "Profile updated successfully." });
     } catch (err) {
       setProfileMsg({
@@ -74,6 +103,7 @@ export default function Settings() {
       await api.patch("/user/change-password", {
         currentPassword: passwordForm.currentPassword,
         newPassword: passwordForm.newPassword,
+        confirmPassword: passwordForm.confirmPassword,
       });
 
       setPasswordForm({ currentPassword: "", newPassword: "", confirmPassword: "" });
@@ -115,6 +145,20 @@ export default function Settings() {
         <div className="space-y-6">
           <div>
             <label className="block text-sm font-bold text-foreground mb-2 uppercase tracking-wide">
+              Email
+            </label>
+            <Input
+              type="email"
+              name="email"
+              value={form.email}
+              readOnly
+              disabled
+              className="opacity-70 cursor-not-allowed"
+            />
+          </div>
+
+          <div>
+            <label className="block text-sm font-bold text-foreground mb-2 uppercase tracking-wide">
               Full Name
             </label>
             <Input
@@ -137,11 +181,15 @@ export default function Settings() {
               onChange={handleChange}
             >
               <option value="">Select education level</option>
-              <option value="class_10">Class 10</option>
-              <option value="class_12">Class 12</option>
-              <option value="btech">BTech</option>
-              <option value="bachelors">Bachelor's</option>
-              <option value="masters">Master's</option>
+              {form.education &&
+                !EDUCATION_OPTIONS.some((opt) => opt.value === form.education) && (
+                  <option value={form.education}>{form.education}</option>
+                )}
+              {EDUCATION_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
             </select>
           </div>
 

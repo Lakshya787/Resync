@@ -130,3 +130,7 @@ quiz_output.json
 __pycache__/
 *.pyc
 *.pyo
+
+# Sensitive files
+login.txt
+frontend/login.txt

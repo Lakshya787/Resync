@@ -37,14 +37,20 @@ export default function Register() {
 
     try {
       setLoading(true);
-      await api.post("/auth/signup", {
+      const res = await api.post("/auth/signup", {
         email,
         password,
         fullname,
         username,
       });
 
-      navigate("/login", { state: { registered: true } });
+      navigate("/login", {
+        state: {
+          registered: true,
+          email: email.trim().toLowerCase(),
+          emailSent: res.data?.emailSent,
+        },
+      });
     } catch (err) {
       setError(
         err.response?.data?.message || "Registration failed. Please try again."

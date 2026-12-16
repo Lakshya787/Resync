@@ -75,7 +75,8 @@ quizResultSchema.virtual("percentageScore").get(function () {
 quizResultSchema.set('toJSON', { virtuals: true });
 quizResultSchema.set('toObject', { virtuals: true });
 
-// Add index on createdAt descending
+// Add indexes for per-user queries and createdAt descending
 quizResultSchema.index({ createdAt: -1 });
+quizResultSchema.index({ userId: 1, createdAt: -1 });
 
 export const QuizResult = mongoose.model("QuizResult", quizResultSchema);

@@ -1,6 +1,7 @@
 import { NavLink, Link } from "react-router-dom";
 import { useState, useEffect } from "react";
 import { LayoutDashboard, Target, ListChecks, CheckSquare, Folder, Calendar, Map, Settings, Menu, Video, Trophy, Moon, Sun, LogOut } from "lucide-react";
+import api, { clearCsrfToken } from "../Api.js";
 
 export default function Sidebar() {
 
@@ -119,11 +120,11 @@ export default function Sidebar() {
         <button
           onClick={async () => {
             try {
-              await import('../Api.js').then(m => m.default.post('/auth/logout'));
+              await api.post('/auth/logout');
             } catch (e) {
               console.error(e);
             }
-            localStorage.removeItem("token");
+            clearCsrfToken();
             window.location.href = "/login";
           }}
           className={`w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm font-semibold text-error/80 hover:text-error hover:bg-error/10 transition-all duration-200 uppercase tracking-widest ${expanded ? "justify-start" : "justify-center"}`}

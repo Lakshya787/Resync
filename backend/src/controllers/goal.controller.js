@@ -24,9 +24,10 @@ export const getGoals = async (req, res) => {
     });
 
   } catch (error) {
+    console.error("Get Goals Error:", error);
     return res.status(500).json({
       success: false,
-      message: error.message
+      message: "Internal server error"
     });
   }
 };
@@ -56,9 +57,10 @@ export const getActiveGoal = async (req, res) => {
     });
 
   } catch (error) {
+    console.error("Get Active Goal Error:", error);
     return res.status(500).json({
       success: false,
-      message: error.message
+      message: "Internal server error"
     });
   }
 };
@@ -144,9 +146,10 @@ export const selectGoal = async (req, res) => {
     });
 
   } catch (error) {
+    console.error("Select Goal Error:", error);
     return res.status(500).json({
       success: false,
-      message: error.message
+      message: "Internal server error"
     });
   }
 };
@@ -184,9 +187,10 @@ await UserActiveStep.updateMany(
     });
 
   } catch (error) {
+    console.error("Pause Goal Error:", error);
     return res.status(500).json({
       success: false,
-      message: error.message
+      message: "Internal server error"
     });
   }
 };
@@ -469,10 +473,10 @@ Limit to 5 roadmap steps and 4 resources. Use standard search queries for the vi
     });
 
   } catch (error) {
-
+    console.error("Create Goal Error:", error);
     return res.status(500).json({
       success: false,
-      message: error.message
+      message: "Internal server error"
     });
 
   }
@@ -503,8 +507,8 @@ export const deleteGoal = async (req, res) => {
       });
     }
 
-    // Delete related records
-    await UserGoal.deleteMany({ goal: goalId });
+    // Delete related records scoped to user
+    await UserGoal.deleteMany({ user: userId, goal: goalId });
 
     await UserActiveStep.deleteMany({
       user: userId,
@@ -516,7 +520,7 @@ export const deleteGoal = async (req, res) => {
     });
 
     // Finally delete goal
-    await Goal.deleteOne({ _id: goalId });
+    await Goal.deleteOne({ _id: goalId, createdBy: userId });
 
     return res.status(200).json({
       success: true,
@@ -524,9 +528,10 @@ export const deleteGoal = async (req, res) => {
     });
 
   } catch (error) {
+    console.error("Delete Goal Error:", error);
     return res.status(500).json({
       success: false,
-      message: error.message
+      message: "Internal server error"
     });
   }
 };

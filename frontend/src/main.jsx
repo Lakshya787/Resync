@@ -23,6 +23,8 @@ import ActionCalendar from "./pages/ActionCalendar.jsx";
 import Roadmap from "./pages/Roadmap.jsx";
 import Settings from "./pages/Settings.jsx";
 import VerifyEmailPage from "./pages/VerifyEmail.jsx";
+import ForgotPassword from "./pages/ForgotPassword.jsx";
+import ResetPassword from "./pages/ResetPassword.jsx";
 import VideoStudy from "./pages/VideoStudy.jsx";
 import QuizHistory from "./pages/QuizHistory.jsx";
 import VideoViewer from "./pages/VideoViewer.jsx";
@@ -36,12 +38,14 @@ const router = createBrowserRouter(
     <>
       {/* Public Pages */}
       <Route path="/verify-email" element={<VerifyEmailPage />} />
+      <Route path="/reset-password" element={<ResetPassword />} />
       <Route element={<PublicLayout />}>
 
         <Route path="/" element={<Start />} />
         <Route path="/about" element={<About />} />
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
+        <Route path="/forgot-password" element={<ForgotPassword />} />
 
       </Route>
 

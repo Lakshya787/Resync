@@ -130,10 +130,10 @@ export const getDashboard = async (req, res) => {
     });
 
   } catch (error) {
-
+    console.error("Get Dashboard Error:", error);
     return res.status(500).json({
       success: false,
-      message: error.message
+      message: "Internal server error"
     });
 
   }

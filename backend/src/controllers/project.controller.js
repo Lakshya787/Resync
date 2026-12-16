@@ -78,9 +78,10 @@ export const submitProject = async (req, res) => {
     });
 
   } catch (error) {
+    console.error("Project controller error:", error);
     return res.status(500).json({
       success: false,
-      message: error.message
+      message: "Internal server error"
     });
   }
 };
@@ -109,9 +110,10 @@ export const getProjectHistory = async (req, res) => {
     });
 
   } catch (error) {
+    console.error("Project controller error:", error);
     return res.status(500).json({
       success: false,
-      message: error.message
+      message: "Internal server error"
     });
   }
 };
