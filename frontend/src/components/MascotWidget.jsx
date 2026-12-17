@@ -1,27 +1,40 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { DotLottieReact } from '@lottiefiles/dotlottie-react';
 import TalkingM from "../assets/TalkingM.lottie";
 import api from "../Api";
 
 export default function MascotWidget({ dashboard }) {
   const [dialogue, setDialogue] = useState("Hello! I'm your AI sidekick.");
+  const weakTopicsRef = useRef(null);
+  const weaknessesFetchedRef = useRef(false);
 
   useEffect(() => {
+    let active = true;
+
     const fetchAndSetDialogue = async () => {
-      // Pick random topic: 0 = weak topics, 1 = current action, 2 = current step
       const choice = Math.floor(Math.random() * 3);
 
       if (choice === 0) {
         try {
-          const res = await api.get("/quiz/weaknesses");
-          if (res.data.success && res.data.weakTopics && res.data.weakTopics.length > 0) {
-            setDialogue(`You might want to review: ${res.data.weakTopics.join(", ")}`);
+          if (!weaknessesFetchedRef.current) {
+            weaknessesFetchedRef.current = true;
+            const res = await api.get("/quiz/weaknesses");
+            weakTopicsRef.current =
+              res.data.success && Array.isArray(res.data.weakTopics)
+                ? res.data.weakTopics
+                : [];
+          }
+          if (!active) return;
+
+          if (weakTopicsRef.current && weakTopicsRef.current.length > 0) {
+            setDialogue(`You might want to review: ${weakTopicsRef.current.join(", ")}`);
           } else {
-            // Fallback to step if no weak topics
             setDialogue(dashboard?.activeStep ? `Your current step is: ${dashboard.activeStep.title}` : "You have no active steps right now. Start learning!");
           }
         } catch {
-          setDialogue("Keep up the great work! Let's hit our goals today.");
+          if (active) {
+            setDialogue("Keep up the great work! Let's hit our goals today.");
+          }
         }
       } else if (choice === 1) {
         if (dashboard?.currentAction) {
@@ -39,6 +52,10 @@ export default function MascotWidget({ dashboard }) {
     };
 
     fetchAndSetDialogue();
+
+    return () => {
+      active = false;
+    };
   }, [dashboard]);
 
   return (

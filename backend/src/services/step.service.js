@@ -7,28 +7,36 @@ import { generateFirstAction } from "./action.service.js";
 import { ApiError } from "../utils/ApiError.js";
 
 const VALID_STEP_TYPES = ["learn", "project", "revision", "specialization"];
+const creatingStepUsers = new Set();
 
 export const createNextStepForUser = async (userId) => {
-  const activeGoal = await UserGoal
-    .findOne({
+  const userKey = userId.toString();
+  if (creatingStepUsers.has(userKey)) {
+    throw new ApiError(409, "Step generation is already in progress");
+  }
+  creatingStepUsers.add(userKey);
+
+  try {
+    const activeGoal = await UserGoal
+      .findOne({
+        user: userId,
+        status: "active",
+      })
+      .populate("goal");
+
+    if (!activeGoal || !activeGoal.goal) {
+      throw new ApiError(400, "No active goal");
+    }
+
+    const existing = await UserActiveStep.findOne({
       user: userId,
+      goal: activeGoal.goal._id,
       status: "active",
-    })
-    .populate("goal");
+    });
 
-  if (!activeGoal || !activeGoal.goal) {
-    throw new ApiError(400, "No active goal");
-  }
-
-  const existing = await UserActiveStep.findOne({
-    user: userId,
-    goal: activeGoal.goal._id,
-    status: "active",
-  });
-
-  if (existing) {
-    throw new ApiError(400, "Complete current step first");
-  }
+    if (existing) {
+      throw new ApiError(400, "Complete current step first");
+    }
 
   const completedSteps = await UserActiveStep
     .find({
@@ -175,6 +183,9 @@ FORMAT
       await UserActiveStep.deleteOne({ _id: userActiveStep._id }).catch(() => {});
     }
     await LearningStep.deleteOne({ _id: learningStep._id }).catch(() => {});
+    if (err?.code === 11000) {
+      throw new ApiError(409, "An active step already exists");
+    }
     throw err;
   }
 
@@ -185,4 +196,7 @@ FORMAT
     type: learningStep.type,
     userActiveStep,
   };
+  } finally {
+    creatingStepUsers.delete(userKey);
+  }
 };

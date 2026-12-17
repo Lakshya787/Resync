@@ -1,21 +1,31 @@
 import { useCallback, useEffect, useState } from "react";
+import { useOutletContext } from "react-router-dom";
 import api from "../Api.js";
 import StreakFire from "../components/StreakFire.jsx";
 import Card from "../components/Card.jsx";
 import Button from "../components/Button.jsx";
 
 const Dashboard = () => {
-  const [dashboard, setDashboard] = useState(null);
-  const [loading, setLoading]     = useState(true);
+  const outletContext = useOutletContext();
+  const sharedDashboard = outletContext?.dashboard;
+  const refreshShared = outletContext?.refreshDashboard;
+
+  const [fallbackDashboard, setFallbackDashboard] = useState(null);
+  const [loading, setLoading]     = useState(!sharedDashboard);
   const [error, setError]         = useState(null);
 
   const fetchDashboard = useCallback(async () => {
+    if (refreshShared) {
+      setError(null);
+      await refreshShared();
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
       const res = await api.get("/dashboard");
       if (res.data.success) {
-        setDashboard(res.data.data);
+        setFallbackDashboard(res.data.data);
       } else {
         setError(res.data.message || "Failed to load dashboard");
       }
@@ -24,13 +34,21 @@ const Dashboard = () => {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [refreshShared]);
 
   useEffect(() => {
-    fetchDashboard();
-  }, [fetchDashboard]);
+    if (sharedDashboard) {
+      setLoading(false);
+      return;
+    }
+    if (!outletContext) {
+      fetchDashboard();
+    }
+  }, [sharedDashboard, outletContext, fetchDashboard]);
 
-  if (loading) {
+  const dashboard = sharedDashboard || fallbackDashboard;
+
+  if (loading || !dashboard) {
     return (
       <Card bgColor="bg-background" className="animate-pulse">
         <p className="text-foreground/50 font-bold uppercase tracking-wider">Loading dashboard…</p>

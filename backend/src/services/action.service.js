@@ -1,5 +1,6 @@
 import { Action } from "../models/action.model.js";
 import { UserActiveStep } from "../models/userActiveStep.model.js";
+import { UserGoal } from "../models/userGoal.model.js";
 import { generateAI } from "./gemini.service.js";
 import { QuizResult } from "../models/QuizResult.js";
 
@@ -192,6 +193,17 @@ FORMAT
     throw new Error("AI action incomplete");
   }
 
+  let estimatedMinutes = previousActions[0]?.estimatedMinutes;
+  if (!estimatedMinutes) {
+    const activeGoal = await UserGoal.findOne({
+      user: activeStep.user,
+      goal: activeStep.goal,
+      status: "active"
+    });
+    const paceMap = { slow: 60, medium: 90, fast: 120 };
+    estimatedMinutes = paceMap[activeGoal?.pacePreference] || 90;
+  }
+
   const action = await Action.create({
     user: activeStep.user,
     userActiveStep: userActiveStepId,
@@ -199,8 +211,8 @@ FORMAT
     title,
     description,
     sequence: nextSequence,
-    estimatedMinutes: previousActions[0]?.estimatedMinutes || 90,
-    minRequiredMinutes: 60,
+    estimatedMinutes,
+    minRequiredMinutes: Math.floor(estimatedMinutes * 0.8),
     status: "pending"
   });
 

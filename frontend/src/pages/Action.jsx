@@ -18,23 +18,42 @@ export default function Action() {
   const [error, setError]             = useState(null);
 
   const intervalRef = useRef(null);
+  const sessionStartMsRef = useRef(null);
+  const actionLockRef = useRef(false);
 
-  const startTimer = useCallback((initialSeconds = 0) => {
-    setSeconds(initialSeconds);
-    clearInterval(intervalRef.current);
-    intervalRef.current = setInterval(() => {
-      setSeconds((prev) => prev + 1);
-    }, 1000);
-    setRunning(true);
+  const syncElapsed = useCallback(() => {
+    if (sessionStartMsRef.current == null) return;
+    const elapsed = Math.max(0, Math.floor((Date.now() - sessionStartMsRef.current) / 1000));
+    setSeconds(elapsed);
   }, []);
+
+  const startTimer = useCallback((startedAtMs = Date.now()) => {
+    sessionStartMsRef.current = startedAtMs;
+    syncElapsed();
+    clearInterval(intervalRef.current);
+    intervalRef.current = setInterval(syncElapsed, 1000);
+    setRunning(true);
+  }, [syncElapsed]);
 
   const stopTimer = useCallback(() => {
     clearInterval(intervalRef.current);
+    sessionStartMsRef.current = null;
     setRunning(false);
     setSeconds(0);
   }, []);
 
-  useEffect(() => () => clearInterval(intervalRef.current), []);
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        syncElapsed();
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      clearInterval(intervalRef.current);
+    };
+  }, [syncElapsed]);
 
   const fetchAction = useCallback(async () => {
     setError(null);
@@ -44,38 +63,42 @@ export default function Action() {
       setAction(data);
 
       if (data?.activeSessionStartedAt) {
-        const elapsed = Math.floor(
-          (Date.now() - new Date(data.activeSessionStartedAt).getTime()) / 1000
-        );
-        startTimer(Math.max(0, elapsed));
+        startTimer(new Date(data.activeSessionStartedAt).getTime());
+      } else {
+        stopTimer();
       }
     } catch (err) {
       setError(err.response?.data?.message || "Failed to load action");
     } finally {
       setLoading(false);
     }
-  }, [startTimer]);
+  }, [startTimer, stopTimer]);
 
   useEffect(() => {
     fetchAction();
   }, [fetchAction]);
 
   const startSession = useCallback(async () => {
-    if (running || actionLoading) return;
+    if (!action || running || actionLoading || actionLockRef.current) return;
+    actionLockRef.current = true;
     setError(null);
     try {
       setActionLoading(true);
-      await api.post("/actions/start-session", { actionId: action._id });
-      startTimer(0);
+      const res = await api.post("/actions/start-session", { actionId: action._id });
+      const startedAt = res.data?.data?.activeSessionStartedAt;
+      startTimer(startedAt ? new Date(startedAt).getTime() : Date.now());
     } catch (err) {
       setError(err.response?.data?.message || "Failed to start session");
+      await fetchAction();
     } finally {
+      actionLockRef.current = false;
       setActionLoading(false);
     }
-  }, [action, running, actionLoading, startTimer]);
+  }, [action, running, actionLoading, startTimer, fetchAction]);
 
   const stopSession = useCallback(async () => {
-    if (!running || actionLoading) return;
+    if (!action || !running || actionLoading || actionLockRef.current) return;
+    actionLockRef.current = true;
     setError(null);
     try {
       setActionLoading(true);
@@ -85,12 +108,14 @@ export default function Action() {
     } catch (err) {
       setError(err.response?.data?.message || "Failed to stop session");
     } finally {
+      actionLockRef.current = false;
       setActionLoading(false);
     }
   }, [action, running, actionLoading, stopTimer, fetchAction]);
 
   const completeAction = useCallback(async () => {
-    if (actionLoading) return;
+    if (!action || actionLoading || actionLockRef.current) return;
+    actionLockRef.current = true;
     setError(null);
     try {
       setActionLoading(true);
@@ -104,7 +129,9 @@ export default function Action() {
       await fetchAction();
     } catch (err) {
       setError(err.response?.data?.message || "Failed to complete action");
+      await fetchAction();
     } finally {
+      actionLockRef.current = false;
       setActionLoading(false);
     }
   }, [action, running, actionLoading, stopTimer, fetchAction]);

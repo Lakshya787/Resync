@@ -20,24 +20,29 @@ function XPBar({ current = 0, max = 1 }) {
 /* =========================
    User Status Card
 ========================= */
-export default function UserStatus() {
-  const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(true);
-
-  const fetchDashboard = async () => {
-    try {
-      const res = await api.get("/dashboard");
-      setUser(res.data.data);
-    } catch (err) {
-      console.error(err.response?.data?.message || "Failed to load dashboard");
-    } finally {
-      setLoading(false);
-    }
-  };
+export default function UserStatus({ user: propUser }) {
+  const [fetchedUser, setFetchedUser] = useState(null);
+  const [loading, setLoading] = useState(propUser === undefined);
 
   useEffect(() => {
-    fetchDashboard();
-  }, []);
+    if (propUser !== undefined) return;
+    let active = true;
+    api.get("/dashboard")
+      .then((res) => {
+        if (active) setFetchedUser(res.data?.data || null);
+      })
+      .catch((err) => {
+        console.error(err.response?.data?.message || "Failed to load dashboard");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [propUser]);
+
+  const user = propUser !== undefined ? propUser : fetchedUser;
 
   if (loading || !user) {
     return (
@@ -55,7 +60,7 @@ export default function UserStatus() {
         
         <div className="flex items-center gap-4">
           <div className="w-12 h-12 rounded-full bg-primary border-4 border-background -ml-6 shadow-none flex items-center justify-center text-white font-extrabold text-lg">
-            {user.username.charAt(0).toUpperCase()}
+            {(user.username?.[0] || "?").toUpperCase()}
           </div>
 
           <div>

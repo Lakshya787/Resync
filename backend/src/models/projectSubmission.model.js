@@ -15,9 +15,24 @@ const projectSubmissionSchema = new mongoose.Schema(
     repoLink: {
       type: String,
       required: true,
+      trim: true,
+      maxlength: 500,
+      validate: {
+        validator: (value) => {
+          try {
+            const parsed = new URL(value);
+            return parsed.protocol === "http:" || parsed.protocol === "https:";
+          } catch {
+            return false;
+          }
+        },
+        message: "Repository link must be a valid http or https URL",
+      },
     },
     description: {
       type: String,
+      trim: true,
+      maxlength: 2000,
     },
     approved: {
       type: Boolean,
@@ -26,6 +41,8 @@ const projectSubmissionSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+projectSubmissionSchema.index({ user: 1, step: 1 }, { unique: true });
 
 export const ProjectSubmission = mongoose.model(
   "ProjectSubmission",

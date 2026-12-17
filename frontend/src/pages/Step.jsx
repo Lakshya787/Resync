@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import api from "../Api";
 import Card from "../components/Card";
 import Button from "../components/Button";
@@ -15,6 +15,7 @@ export default function Step() {
   const [loading, setLoading]             = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
   const [error, setError]                 = useState(null);
+  const actionLockRef                     = useRef(false);
  
   const fetchData = useCallback(async () => {
     setError(null);
@@ -37,7 +38,8 @@ export default function Step() {
   }, [fetchData]);
  
   const completeStep = async () => {
-    if (actionLoading) return;
+    if (actionLockRef.current || actionLoading) return;
+    actionLockRef.current = true;
     setError(null);
     try {
       setActionLoading(true);
@@ -46,12 +48,14 @@ export default function Step() {
     } catch (err) {
       setError(err.response?.data?.message || "Failed to complete step");
     } finally {
+      actionLockRef.current = false;
       setActionLoading(false);
     }
   };
  
   const generateNextStep = async () => {
-    if (actionLoading) return;
+    if (actionLockRef.current || actionLoading) return;
+    actionLockRef.current = true;
     setError(null);
     try {
       setActionLoading(true);
@@ -60,10 +64,13 @@ export default function Step() {
     } catch (err) {
       setError(err.response?.data?.message || "Failed to generate next step");
     } finally {
+      actionLockRef.current = false;
       setActionLoading(false);
     }
   };
  
+  const completedSteps = history.filter((s) => s.status === "completed");
+
   if (loading) {
     return <div className="text-foreground/50 font-bold uppercase tracking-widest animate-pulse">Loading steps…</div>;
   }
@@ -129,16 +136,16 @@ export default function Step() {
       <Card bgColor="bg-background">
         <h2 className="text-xl font-extrabold mb-6 uppercase tracking-tight">Completed Steps</h2>
  
-        {history.length === 0 ? (
+        {completedSteps.length === 0 ? (
           <p className="text-foreground/60 font-medium">No steps completed yet</p>
         ) : (
           <div className="space-y-4">
-            {history.map((s) => (
+            {completedSteps.map((s) => (
               <div
-                key={s.stepId ?? s._id ?? s.stepName}
+                key={s.stepId ?? s._id ?? s.title}
                 className="bg-muted p-6 rounded-lg flex flex-col md:flex-row md:items-center justify-between gap-4 border-l-4 border-secondary"
               >
-                <h3 className="font-extrabold text-xl">{s.stepName}</h3>
+                <h3 className="font-extrabold text-xl">{s.title}</h3>
                 <p className="text-sm font-bold text-foreground/50 uppercase tracking-widest">
                   Completed {formatDate(s.completedAt)}
                 </p>

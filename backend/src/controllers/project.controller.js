@@ -7,10 +7,47 @@ export const submitProject = async (req, res) => {
     const userId = req.user._id;
     const { repoLink, description } = req.body;
 
-    if (!repoLink) {
+    if (typeof repoLink !== "string" || !repoLink.trim()) {
       return res.status(400).json({
         success: false,
         message: "Repository link is required"
+      });
+    }
+
+    if (description !== undefined && typeof description !== "string") {
+      return res.status(400).json({
+        success: false,
+        message: "Description must be a string"
+      });
+    }
+
+    const trimmedRepoLink = repoLink.trim();
+    if (trimmedRepoLink.length > 500) {
+      return res.status(400).json({
+        success: false,
+        message: "Repository link must be 500 characters or fewer"
+      });
+    }
+
+    let parsedUrl;
+    try {
+      parsedUrl = new URL(trimmedRepoLink);
+    } catch {
+      parsedUrl = null;
+    }
+
+    if (!parsedUrl || !["http:", "https:"].includes(parsedUrl.protocol)) {
+      return res.status(400).json({
+        success: false,
+        message: "Repository link must be a valid http or https URL"
+      });
+    }
+
+    const trimmedDescription = typeof description === "string" ? description.trim() : "";
+    if (trimmedDescription.length > 2000) {
+      return res.status(400).json({
+        success: false,
+        message: "Description must be 2000 characters or fewer"
       });
     }
 
@@ -34,7 +71,7 @@ export const submitProject = async (req, res) => {
       status: "active"
     }).populate("step");
 
-    if (!activeStep) {
+    if (!activeStep || !activeStep.step) {
       return res.status(400).json({
         success: false,
         message: "No active step found"
@@ -56,7 +93,7 @@ export const submitProject = async (req, res) => {
     });
 
     if (existingSubmission) {
-      return res.status(400).json({
+      return res.status(409).json({
         success: false,
         message: "Project already submitted for this step"
       });
@@ -66,8 +103,8 @@ export const submitProject = async (req, res) => {
     const submission = await ProjectSubmission.create({
       user: userId,
       step: activeStep.step._id,
-      repoLink,
-      description,
+      repoLink: trimmedRepoLink,
+      description: trimmedDescription,
       approved: true
     });
 
@@ -78,6 +115,18 @@ export const submitProject = async (req, res) => {
     });
 
   } catch (error) {
+    if (error?.code === 11000) {
+      return res.status(409).json({
+        success: false,
+        message: "Project already submitted for this step"
+      });
+    }
+    if (error?.name === "ValidationError") {
+      return res.status(400).json({
+        success: false,
+        message: error.message
+      });
+    }
     console.error("Project controller error:", error);
     return res.status(500).json({
       success: false,

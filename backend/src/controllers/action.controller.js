@@ -1,38 +1,69 @@
+import mongoose from "mongoose";
 import { Action } from "../models/action.model.js";
 import { UserActiveStep } from "../models/userActiveStep.model.js";
+import { UserGoal } from "../models/userGoal.model.js";
 import { generateNextAction } from "../services/action.service.js";
 import { grantExp } from "../services/exp.service.js";
 
+const getScopedActiveStep = async (userId, { populateStep = false } = {}) => {
+  const activeGoal = await UserGoal.findOne({
+    user: userId,
+    status: "active"
+  });
+
+  if (!activeGoal) {
+    return { activeGoal: null, activeStep: null };
+  }
+
+  let query = UserActiveStep.findOne({
+    user: userId,
+    goal: activeGoal.goal,
+    status: "active"
+  });
+
+  if (populateStep) {
+    query = query.populate("step");
+  }
+
+  const activeStep = await query;
+  return { activeGoal, activeStep };
+};
+
+const serializeAction = (action) => {
+  if (!action) return null;
+  const plain = typeof action.toObject === "function" ? action.toObject() : { ...action };
+  return {
+    ...plain,
+    activeSessionStartedAt:
+      plain.status === "in-progress" ? plain.lastSessionStart || null : null
+  };
+};
 
 /* ======================================================
-GET ACTIVE ACTION
+GET CURRENT ACTIVE ACTION
 ====================================================== */
 
 export const getActiveAction = async (req, res) => {
   try {
-
     const userId = req.user._id;
-
-    const activeStep = await UserActiveStep.findOne({
-      user: userId,
-      status: "active"
-    });
+    const { activeStep } = await getScopedActiveStep(userId);
 
     if (!activeStep) {
-      return res.status(400).json({
-        success: false,
-        message: "No active step"
+      return res.status(200).json({
+        success: true,
+        data: null
       });
     }
 
     const action = await Action.findOne({
+      user: userId,
       userActiveStep: activeStep._id,
       status: { $in: ["pending", "in-progress"] }
     }).sort({ sequence: 1 });
 
     return res.status(200).json({
       success: true,
-      data: action || null
+      data: serializeAction(action)
     });
 
   } catch (error) {
@@ -41,24 +72,28 @@ export const getActiveAction = async (req, res) => {
       success: false,
       message: "Internal server error"
     });
-
   }
 };
 
 
 
 /* ======================================================
-START SESSION (TEST VERSION)
+START SESSION
 ====================================================== */
 
 export const startSession = async (req, res) => {
-
   try {
+    const userId = req.user._id;
+    const { actionId } = req.body || {};
 
-    const activeStep = await UserActiveStep.findOne({
-      user: req.user._id,
-      status: "active"
-    });
+    if (actionId !== undefined && !mongoose.Types.ObjectId.isValid(actionId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid action ID"
+      });
+    }
+
+    const { activeStep } = await getScopedActiveStep(userId);
 
     if (!activeStep) {
       return res.status(400).json({
@@ -68,7 +103,9 @@ export const startSession = async (req, res) => {
     }
 
     const action = await Action.findOne({
+      user: userId,
       userActiveStep: activeStep._id,
+      ...(actionId ? { _id: actionId } : {}),
       status: { $in: ["pending", "in-progress"] }
     }).sort({ sequence: 1 });
 
@@ -79,13 +116,40 @@ export const startSession = async (req, res) => {
       });
     }
 
-    action.status = "in-progress";
+    if (action.status === "in-progress") {
+      return res.status(409).json({
+        success: false,
+        message: "Session is already running",
+        activeSessionStartedAt: action.lastSessionStart || null
+      });
+    }
 
-    await action.save();
+    const now = new Date();
+    const startedAction = await Action.findOneAndUpdate(
+      { _id: action._id, user: userId, status: "pending" },
+      {
+        $set: {
+          status: "in-progress",
+          lastSessionStart: now,
+          ...(action.startedAt ? {} : { startedAt: now })
+        }
+      },
+      { new: true }
+    );
+
+    if (!startedAction) {
+      return res.status(409).json({
+        success: false,
+        message: "Session is already running"
+      });
+    }
 
     return res.json({
       success: true,
-      message: "Session started"
+      message: "Session started",
+      data: {
+        activeSessionStartedAt: startedAction.lastSessionStart
+      }
     });
 
   } catch (error) {
@@ -94,26 +158,28 @@ export const startSession = async (req, res) => {
       success: false,
       message: "Internal server error"
     });
-
   }
-
 };
 
 
 
 /* ======================================================
-STOP SESSION (TEST VERSION)
+STOP SESSION
 ====================================================== */
 
 export const stopSession = async (req, res) => {
   try {
-
     const userId = req.user._id;
+    const { actionId } = req.body || {};
 
-    const activeStep = await UserActiveStep.findOne({
-      user: userId,
-      status: "active"
-    });
+    if (actionId !== undefined && !mongoose.Types.ObjectId.isValid(actionId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid action ID"
+      });
+    }
+
+    const { activeStep } = await getScopedActiveStep(userId);
 
     if (!activeStep) {
       return res.status(400).json({
@@ -123,9 +189,11 @@ export const stopSession = async (req, res) => {
     }
 
     const action = await Action.findOne({
+      user: userId,
       userActiveStep: activeStep._id,
+      ...(actionId ? { _id: actionId } : {}),
       status: "in-progress"
-    });
+    }).sort({ sequence: 1 });
 
     if (!action) {
       return res.status(400).json({
@@ -134,11 +202,38 @@ export const stopSession = async (req, res) => {
       });
     }
 
-    await action.save();
+    const elapsedMs = action.lastSessionStart
+      ? Math.max(0, Date.now() - new Date(action.lastSessionStart).getTime())
+      : 0;
+    const elapsedMinutes = Math.floor(elapsedMs / 60000);
+
+    const stoppedAction = await Action.findOneAndUpdate(
+      { _id: action._id, user: userId, status: "in-progress" },
+      {
+        $set: {
+          status: "pending",
+          lastSessionStart: null
+        },
+        $inc: {
+          totalTrackedMinutes: elapsedMinutes
+        }
+      },
+      { new: true }
+    );
+
+    if (!stoppedAction) {
+      return res.status(409).json({
+        success: false,
+        message: "Session was already stopped"
+      });
+    }
 
     return res.status(200).json({
       success: true,
-      message: "Session stopped"
+      message: "Session stopped",
+      data: {
+        totalTrackedMinutes: stoppedAction.totalTrackedMinutes
+      }
     });
 
   } catch (error) {
@@ -147,27 +242,30 @@ export const stopSession = async (req, res) => {
       success: false,
       message: "Internal server error"
     });
-
   }
 };
 
 
 
 /* ======================================================
-COMPLETE ACTION (TEST VERSION)
+COMPLETE ACTION
 ====================================================== */
 
 export const completeAction = async (req, res) => {
   try {
-
     const userId = req.user._id;
+    const { actionId } = req.body || {};
 
-    const activeStep = await UserActiveStep.findOne({
-      user: userId,
-      status: "active"
-    }).populate("step");
+    if (actionId !== undefined && !mongoose.Types.ObjectId.isValid(actionId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid action ID"
+      });
+    }
 
-    if (!activeStep) {
+    const { activeStep } = await getScopedActiveStep(userId, { populateStep: true });
+
+    if (!activeStep || !activeStep.step) {
       return res.status(400).json({
         success: false,
         message: "No active step"
@@ -175,9 +273,11 @@ export const completeAction = async (req, res) => {
     }
 
     const action = await Action.findOne({
+      user: userId,
       userActiveStep: activeStep._id,
+      ...(actionId ? { _id: actionId } : {}),
       status: { $in: ["pending", "in-progress"] }
-    });
+    }).sort({ sequence: 1 });
 
     if (!action) {
       return res.status(404).json({
@@ -186,18 +286,39 @@ export const completeAction = async (req, res) => {
       });
     }
 
-    // normalize date (prevents timezone shifting)
-    const now = new Date();
-    const completedDate = new Date(
-      now.getFullYear(),
-      now.getMonth(),
-      now.getDate()
+    const runningMinutes =
+      action.status === "in-progress" && action.lastSessionStart
+        ? Math.max(0, Math.floor((Date.now() - new Date(action.lastSessionStart).getTime()) / 60000))
+        : 0;
+    const effectiveTrackedMinutes = (action.totalTrackedMinutes || 0) + runningMinutes;
+
+    if (effectiveTrackedMinutes < action.minRequiredMinutes) {
+      return res.status(400).json({
+        success: false,
+        message: `Track at least ${action.minRequiredMinutes} minutes before completing this action`
+      });
+    }
+
+    const completedAt = new Date();
+    const completedAction = await Action.findOneAndUpdate(
+      { _id: action._id, user: userId, status: { $in: ["pending", "in-progress"] } },
+      {
+        $set: {
+          status: "completed",
+          completedAt,
+          lastSessionStart: null,
+          totalTrackedMinutes: effectiveTrackedMinutes
+        }
+      },
+      { new: true }
     );
 
-    action.status = "completed";
-    action.completedAt = completedDate;
-
-    await action.save();
+    if (!completedAction) {
+      return res.status(409).json({
+        success: false,
+        message: "Action was already completed"
+      });
+    }
 
     const completedActions = await Action.countDocuments({
       userActiveStep: activeStep._id,
@@ -210,7 +331,7 @@ export const completeAction = async (req, res) => {
       await generateNextAction(activeStep._id);
     }
 
-    await grantExp(action.user, 25, true);
+    await grantExp(completedAction.user, 25, true);
 
     return res.status(200).json({
       success: true,
@@ -223,7 +344,6 @@ export const completeAction = async (req, res) => {
       success: false,
       message: "Internal server error"
     });
-
   }
 };
 /* ======================================================

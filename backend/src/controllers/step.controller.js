@@ -3,9 +3,8 @@ import { UserGoal } from "../models/userGoal.model.js";
 import { LearningStep } from "../models/learningStep.model.js";
 import { UserSkill } from "../models/userSkill.model.js";
 import { Action } from "../models/action.model.js";
+import { ProjectSubmission } from "../models/projectSubmission.model.js";
 
-import { generateAI } from "../services/gemini.service.js";
-import { generateFirstAction } from "../services/action.service.js";
 import { grantExp } from "../services/exp.service.js";
 import { createNextStepForUser } from "../services/step.service.js";
 import { ApiError } from "../utils/ApiError.js";
@@ -27,9 +26,9 @@ export const getActiveStep = async (req, res) => {
     });
 
     if (!activeGoal) {
-      return res.status(400).json({
-        success: false,
-        message: "No active goal"
+      return res.status(200).json({
+        success: true,
+        data: null
       });
     }
 
@@ -41,7 +40,7 @@ export const getActiveStep = async (req, res) => {
       })
       .populate("step");
 
-    if (!activeStep) {
+    if (!activeStep || !activeStep.step) {
       return res.status(200).json({
         success: true,
         data: null
@@ -52,9 +51,9 @@ export const getActiveStep = async (req, res) => {
       success: true,
       data: {
         stepId: activeStep._id,
-        title: activeStep.step?.title,
-        description: activeStep.step?.description,
-        type: activeStep.step?.type,
+        title: activeStep.step.title,
+        description: activeStep.step.description,
+        type: activeStep.step.type,
         deadline: activeStep.deadline
       }
     });
@@ -101,53 +100,86 @@ export const completeStep = async (req, res) => {
       })
       .populate("step");
 
-    if (!activeStep) {
+    if (!activeStep || !activeStep.step) {
       return res.status(400).json({
         success: false,
         message: "No active step"
       });
     }
 
-
-    /* ensure all actions finished */
-
-    if (activeStep.step.type !== "project") {
-
-      const remaining = await Action.countDocuments({
-        userActiveStep: activeStep._id,
-        status: { $ne: "completed" }
+    if (activeStep.step.type === "project") {
+      const submission = await ProjectSubmission.findOne({
+        user: userId,
+        step: activeStep.step._id
       });
 
-      if (remaining > 0) {
+      if (!submission) {
+        return res.status(400).json({
+          success: false,
+          message: "Submit your project first"
+        });
+      }
+    } else {
+      const [remaining, completedCount] = await Promise.all([
+        Action.countDocuments({
+          userActiveStep: activeStep._id,
+          status: { $ne: "completed" }
+        }),
+        Action.countDocuments({
+          userActiveStep: activeStep._id,
+          status: "completed"
+        })
+      ]);
 
+      if (remaining > 0) {
         return res.status(400).json({
           success: false,
           message: "Finish all actions first"
         });
-
       }
-      await grantExp(userId, 200);
+
+      if (completedCount === 0) {
+        return res.status(400).json({
+          success: false,
+          message: "Complete at least one action first"
+        });
+      }
     }
 
+    // Atomically transition status before awarding EXP so concurrent requests cannot double-award
+    const completedStep = await UserActiveStep.findOneAndUpdate(
+      { _id: activeStep._id, status: "active" },
+      { $set: { status: "completed", completedAt: new Date() } },
+      { new: true }
+    );
 
-    activeStep.status = "completed";
-    activeStep.completedAt = new Date();
-
-    await activeStep.save();
-
-
-    /* skill update */
-
-    if (activeStep.step?.skill) {
-
-      await UserSkill.findOneAndUpdate(
-        { user: userId, skill: activeStep.step.skill },
-        { $inc: { level: 1 } },
-        { upsert: true }
-      );
-
+    if (!completedStep) {
+      return res.status(409).json({
+        success: false,
+        message: "Step was already completed"
+      });
     }
 
+    await grantExp(userId, 200);
+
+    /* skill update (respecting max level 5) */
+    if (activeStep.step.skill) {
+      const existingSkill = await UserSkill.findOne({
+        user: userId,
+        skill: activeStep.step.skill
+      });
+
+      if (!existingSkill) {
+        await UserSkill.create({
+          user: userId,
+          skill: activeStep.step.skill,
+          level: 1
+        });
+      } else if (existingSkill.level < 5) {
+        existingSkill.level = Math.min(5, existingSkill.level + 1);
+        await existingSkill.save();
+      }
+    }
 
     return res.status(200).json({
       success: true,
@@ -182,9 +214,9 @@ export const getStepHistory = async (req, res) => {
     });
 
     if (!activeGoal) {
-      return res.status(400).json({
-        success: false,
-        message: "No active goal"
+      return res.status(200).json({
+        success: true,
+        data: []
       });
     }
 
@@ -200,8 +232,10 @@ export const getStepHistory = async (req, res) => {
     });
 
     const stepMap = {};
-    userSteps.forEach(step => {
-      stepMap[step.step.toString()] = step;
+    userSteps.forEach((step) => {
+      if (step.step) {
+        stepMap[step.step.toString()] = step;
+      }
     });
 
     const roadmap = roadmapSteps.map(step => {

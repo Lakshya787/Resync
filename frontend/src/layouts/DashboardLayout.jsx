@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Outlet, useNavigate, useLocation } from "react-router-dom";
 import Sidebar from "../components/Sidebar";
 import Footer from "../components/Footer";
@@ -15,9 +15,19 @@ export default function DashboardLayout() {
   const navigate = useNavigate();
   const location = useLocation();
 
+  const refreshDashboard = useCallback(async () => {
+    try {
+      const res = await api.get("/dashboard");
+      if (res.data.success) {
+        setDashboard(res.data.data);
+      }
+    } catch (err) {
+      console.error("Failed to refresh dashboard:", err);
+    }
+  }, []);
+
   useEffect(() => {
     let active = true;
-
     const verifyAndLoad = async () => {
       try {
         await api.get("/auth/me");
@@ -54,7 +64,6 @@ export default function DashboardLayout() {
     };
 
     verifyAndLoad();
-
     return () => {
       active = false;
     };
@@ -103,7 +112,7 @@ export default function DashboardLayout() {
           </div>
 
           {/* Page Content */}
-          <Outlet />
+          <Outlet context={{ dashboard, refreshDashboard }} />
 
         </main>
 

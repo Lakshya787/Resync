@@ -19,7 +19,6 @@ const userSkillSchema = new mongoose.Schema(
       default: 0,
     },
     xp: { type: Number, default: 0 },
-    level: { type: Number, default: 1 },
     streak: { type: Number, default: 0 },
     lastActiveDate: Date
   },

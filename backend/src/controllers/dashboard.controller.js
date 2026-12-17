@@ -5,10 +5,12 @@ import { Action } from "../models/action.model.js";
 import { User } from "../models/user.model.js";
 import { Goal } from "../models/goal.model.js";
 
-import { expRequired } from "../services/exp.service.js";
+import { expRequired, getEffectiveStreak } from "../services/exp.service.js";
 import { generateNextAction } from "../services/action.service.js";
 
 import { createNextStepForUser } from "../services/step.service.js";
+
+const generatingActionForStep = new Set();
 
 export const getDashboard = async (req, res) => {
   try {
@@ -18,6 +20,12 @@ export const getDashboard = async (req, res) => {
     /* USER */
 
     const user = await User.findById(userId);
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found"
+      });
+    }
     const nextLevelExp = expRequired(user.level);
 
     /* ACTIVE GOAL */
@@ -66,18 +74,33 @@ export const getDashboard = async (req, res) => {
 
     let currentAction = null;
 
-    if (activeStep) {
+    if (activeStep && activeStep.step && activeStep.step.type !== "project") {
 
       currentAction = await Action.findOne({
         userActiveStep: activeStep._id,
         status: { $in: ["pending", "in-progress"] }
       }).sort({ sequence: 1 });
 
-
-      /* GENERATE NEXT ACTION */
+      /* GENERATE NEXT ACTION ONLY WHEN STEP STILL HAS REMAINING ACTIONS */
 
       if (!currentAction) {
-        currentAction = await generateNextAction(activeStep._id);
+        const completedActionsCount = await Action.countDocuments({
+          userActiveStep: activeStep._id,
+          status: "completed"
+        });
+        const maxActions = activeStep.step.estimatedDays || 0;
+        const stepKey = activeStep._id.toString();
+
+        if (completedActionsCount < maxActions && !generatingActionForStep.has(stepKey)) {
+          generatingActionForStep.add(stepKey);
+          try {
+            currentAction = await generateNextAction(activeStep._id);
+          } catch (actionErr) {
+            console.error("Auto-generate action in dashboard failed:", actionErr);
+          } finally {
+            generatingActionForStep.delete(stepKey);
+          }
+        }
       }
 
     }
@@ -107,7 +130,7 @@ export const getDashboard = async (req, res) => {
         level: user.level,
         exp: user.exp,
         nextLevelExp,
-        streak: user.currentStreak,
+        streak: getEffectiveStreak(user),
         education: user.education,
 
         activeGoal: activeGoal?.goal?.name || null,

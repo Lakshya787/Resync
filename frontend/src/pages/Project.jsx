@@ -1,9 +1,19 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import api from "../Api";
 import Card from "../components/Card";
 import Button from "../components/Button";
 import Input from "../components/Input";
- 
+
+const isValidHttpUrl = (value) => {
+  if (typeof value !== "string" || !value.trim()) return false;
+  try {
+    const parsed = new URL(value.trim());
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+};
+
 export default function Project() {
   const [repoLink, setRepoLink] = useState("");
   const [description, setDescription] = useState("");
@@ -11,6 +21,7 @@ export default function Project() {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
+  const submitLockRef = useRef(false);
  
   const fetchHistory = async () => {
     try {
@@ -28,25 +39,33 @@ export default function Project() {
   }, []);
  
   const submitProject = async () => {
+    if (submitLockRef.current || submitting) return;
     setError(null);
-    if (!repoLink) {
+    const trimmedLink = repoLink.trim();
+    if (!trimmedLink) {
       setError("Repository link is required");
       return;
     }
- 
+    if (!isValidHttpUrl(trimmedLink)) {
+      setError("Repository link must be a valid http:// or https:// URL");
+      return;
+    }
+
+    submitLockRef.current = true;
     try {
       setSubmitting(true);
       await api.post("/project/submit", {
-        repoLink,
-        description,
+        repoLink: trimmedLink,
+        description: description.trim(),
       });
- 
+
       setRepoLink("");
       setDescription("");
-      fetchHistory();
+      await fetchHistory();
     } catch (err) {
       setError(err.response?.data?.message || "Submission failed");
     } finally {
+      submitLockRef.current = false;
       setSubmitting(false);
     }
   };
@@ -126,14 +145,20 @@ export default function Project() {
                 Type: {p.stepType}
               </p>
  
-              <a
-                href={p.repoLink}
-                target="_blank"
-                rel="noreferrer"
-                className="text-primary font-bold text-sm block mt-4 hover:underline"
-              >
-                {p.repoLink}
-              </a>
+              {isValidHttpUrl(p.repoLink) ? (
+                <a
+                  href={p.repoLink}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-primary font-bold text-sm block mt-4 hover:underline"
+                >
+                  {p.repoLink}
+                </a>
+              ) : (
+                <span className="text-foreground/60 font-bold text-sm block mt-4">
+                  {p.repoLink}
+                </span>
+              )}
  
               {p.description && (
                 <p className="text-base text-foreground/80 mt-4 font-medium bg-white p-4 rounded-md border-l-4 border-secondary">
