@@ -3,6 +3,15 @@ import { GoogleGenAI } from "@google/genai";
 let cachedPrimaryAI = null;
 let cachedFallbackAI = null;
 
+const DEFAULT_REQUEST_TIMEOUT_MS = 25000;
+const MAX_BACKOFF_MS = 10000;
+
+const ACTIVE_MODELS = [
+  "gemini-3.8-flash",
+  "gemini-3.5-flash-lite",
+  "gemini-3-flash-preview",
+];
+
 const getPrimaryAI = () => {
   if (!process.env.GEMINI_API_KEY) {
     throw new Error("GEMINI_API_KEY environment variable is not set.");
@@ -21,70 +30,227 @@ const getFallbackAI = () => {
   return cachedFallbackAI;
 };
 
-export const generateAI = async (prompt, maxRetries = 3) => {
+const getErrorStatus = (err) => {
+  if (typeof err?.status === "number") return err.status;
+  if (typeof err?.statusCode === "number") return err.statusCode;
+  if (typeof err?.code === "number") return err.code;
+  const msg = String(err?.message || "");
+  const match = msg.match(/\b(400|401|403|404|429|500|502|503|504)\b/);
+  return match ? Number(match[1]) : null;
+};
+
+const isRetryableError = (err) => {
+  const status = getErrorStatus(err);
+  if (status === 429 || status === 500 || status === 502 || status === 503 || status === 504) {
+    return true;
+  }
+  if (status === 400 || status === 401 || status === 403 || status === 404) {
+    return false;
+  }
+  const msg = String(err?.message || "").toLowerCase();
+  if (err?.name === "AbortError" || err?.name === "TimeoutError" || msg.includes("timeout")) {
+    return true;
+  }
+  if (msg.includes("quota") || msg.includes("rate limit") || msg.includes("unavailable") || msg.includes("network") || msg.includes("fetch failed")) {
+    return true;
+  }
+  return false;
+};
+
+export const sanitizePromptInput = (value, maxLength = 500) => {
+  if (typeof value !== "string") return "";
+  return value
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")
+    .trim()
+    .slice(0, maxLength);
+};
+
+export const generateAI = async (prompt, optionsOrRetries = 3) => {
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const opts =
+    typeof optionsOrRetries === "number"
+      ? { maxRetries: optionsOrRetries }
+      : optionsOrRetries || {};
+
+  const maxRetries = Math.max(1, Number(opts.maxRetries) || 3);
+  const timeoutMs = Math.max(1000, Number(opts.timeoutMs) || DEFAULT_REQUEST_TIMEOUT_MS);
+  const systemInstruction =
+    typeof opts.systemInstruction === "string" && opts.systemInstruction.trim()
+      ? opts.systemInstruction.trim()
+      : undefined;
+  const responseMimeType =
+    typeof opts.responseMimeType === "string" && opts.responseMimeType.trim()
+      ? opts.responseMimeType.trim()
+      : undefined;
+
   let attempt = 0;
 
   const primaryAI = getPrimaryAI();
   const fallbackAI = getFallbackAI();
 
-  // Models ordered newest → oldest; Gemini 3 Flash is the current default.
-  // gemini-2.0-flash is restricted to existing customers as of March 2026 —
-  // kept as last resort but will 404 on new projects.
-  const strategies = [
-    { name: "Primary Key / 3-Flash",          ai: primaryAI,  model: "gemini-3-flash-preview" },
-    ...(fallbackAI ? [{ name: "Fallback Key / 3-Flash",   ai: fallbackAI, model: "gemini-3-flash-preview" }] : []),
-    { name: "Primary Key / 3.1-Flash-Lite",   ai: primaryAI,  model: "gemini-3.1-flash-lite-preview" },
-    ...(fallbackAI ? [{ name: "Fallback Key / 3.1-Flash-Lite", ai: fallbackAI, model: "gemini-3.1-flash-lite-preview" }] : []),
-    { name: "Primary Key / 2.5-Flash",        ai: primaryAI,  model: "gemini-2.5-flash" },
-    ...(fallbackAI ? [{ name: "Fallback Key / 2.5-Flash", ai: fallbackAI, model: "gemini-2.5-flash" }] : []),
-    { name: "Primary Key / 2.0-Flash",        ai: primaryAI,  model: "gemini-2.0-flash" },
-    ...(fallbackAI ? [{ name: "Fallback Key / 2.0-Flash", ai: fallbackAI, model: "gemini-2.0-flash" }] : []),
-  ];
+  const strategies = ACTIVE_MODELS.flatMap((model) => [
+    { name: `Primary Key / ${model}`, ai: primaryAI, model },
+    ...(fallbackAI ? [{ name: `Fallback Key / ${model}`, ai: fallbackAI, model }] : []),
+  ]);
 
   while (attempt < maxRetries) {
     let lastError = null;
+    let lastRetryableError = null;
+    const invalidClients = new Set();
 
     for (const strategy of strategies) {
+      if (invalidClients.has(strategy.ai)) {
+        continue;
+      }
+
       try {
         console.log(`[Attempt ${attempt + 1}] Trying AI Strategy: ${strategy.name}...`);
+        const config = {
+          abortSignal: AbortSignal.timeout(timeoutMs),
+          ...(systemInstruction ? { systemInstruction } : {}),
+          ...(responseMimeType ? { responseMimeType } : {}),
+        };
+
         const response = await strategy.ai.models.generateContent({
           model: strategy.model,
           contents: prompt,
+          config,
         });
         return response.text;
       } catch (err) {
-        console.warn(`Strategy ${strategy.name} failed: ${err.message}`);
+        const status = getErrorStatus(err);
+        console.warn(`Strategy ${strategy.name} failed (${status ?? err.name ?? "error"}): ${err.message}`);
         lastError = err;
+
+        // 400 Bad Request is payload/prompt-level — fail fast without retrying all models
+        if (status === 400) {
+          throw err;
+        }
+
+        // 401/403 Auth/Permission failure applies to the key; skip remaining models on this key
+        if (status === 401 || status === 403) {
+          invalidClients.add(strategy.ai);
+          continue;
+        }
+
+        if (isRetryableError(err)) {
+          lastRetryableError = err;
+        }
       }
+    }
+
+    const totalClients = fallbackAI ? 2 : 1;
+    if (invalidClients.size >= totalClients && !lastRetryableError) {
+      throw lastError || new Error("Gemini authentication failed.");
+    }
+
+    if (!lastRetryableError) {
+      throw lastError || new Error("All AI strategies failed.");
     }
 
     attempt++;
     if (attempt >= maxRetries) {
       console.error("All AI strategies and retries failed.");
-      throw lastError;
+      throw lastRetryableError;
     }
 
-    let delayMs = 15000;
-    const retryMatch = lastError?.message?.match(/retry in (\d+(?:\.\d+)?)s/);
+    let delayMs = 2000 * attempt;
+    const retryMatch = lastRetryableError?.message?.match(/retry in (\d+(?:\.\d+)?)s/i);
     if (retryMatch?.[1]) {
-      delayMs = Math.ceil(parseFloat(retryMatch[1]) * 1000) + 1000;
-    } else if (lastError?.status === 429 || lastError?.message?.includes("429") || lastError?.message?.includes("Quota")) {
-      delayMs = 15000 * attempt;
-    } else {
-      delayMs = 2000 * attempt;
+      delayMs = Math.min(MAX_BACKOFF_MS, Math.ceil(parseFloat(retryMatch[1]) * 1000) + 500);
+    } else if (
+      getErrorStatus(lastRetryableError) === 429 ||
+      String(lastRetryableError?.message || "").includes("429") ||
+      String(lastRetryableError?.message || "").toLowerCase().includes("quota")
+    ) {
+      delayMs = Math.min(MAX_BACKOFF_MS, 5000 * attempt);
     }
 
-    console.log(`All models hit limits. Waiting ${delayMs}ms before retrying (Attempt ${attempt + 1}/${maxRetries})...`);
+    console.log(`AI strategies hit retryable limit. Waiting ${delayMs}ms before retrying (Attempt ${attempt + 1}/${maxRetries})...`);
     await sleep(delayMs);
   }
 };
 
+const isStructuredJsonValue = (val) => {
+  if (val === null || typeof val !== "object") return false;
+  if (!Array.isArray(val)) return true;
+  return val.length === 0 || val.some((item) => item !== null && typeof item === "object");
+};
+
+const tryParseBalancedJson = (input) => {
+  let attempts = 0;
+  for (let startIdx = 0; startIdx < input.length && attempts < 20; startIdx++) {
+    const openChar = input[startIdx];
+    if (openChar !== "{" && openChar !== "[") continue;
+    attempts++;
+
+    const closeChar = openChar === "{" ? "}" : "]";
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+
+    for (let i = startIdx; i < input.length; i++) {
+      const ch = input[i];
+      if (escaped) {
+        escaped = false;
+        continue;
+      }
+      if (ch === "\\" && inString) {
+        escaped = true;
+        continue;
+      }
+      if (ch === '"') {
+        inString = !inString;
+        continue;
+      }
+      if (inString) continue;
+
+      if (ch === openChar) depth++;
+      else if (ch === closeChar) {
+        depth--;
+        if (depth === 0) {
+          try {
+            const candidate = JSON.parse(input.slice(startIdx, i + 1));
+            if (isStructuredJsonValue(candidate)) {
+              return { ok: true, value: candidate };
+            }
+            break;
+          } catch {
+            break;
+          }
+        }
+      }
+    }
+  }
+  return { ok: false, value: null };
+};
+
 export const parseGeminiJSON = (text) => {
-  const clean = text.replace(/```json|```/g, "").trim();
+  if (typeof text !== "string" || !text.trim()) {
+    throw new Error("Failed to parse Gemini response as JSON");
+  }
+
+  const fenceMatch = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fenceMatch?.[1]) {
+    const fenced = fenceMatch[1].trim();
+    try {
+      return JSON.parse(fenced);
+    } catch {
+      const parsedFenced = tryParseBalancedJson(fenced);
+      if (parsedFenced.ok) {
+        return parsedFenced.value;
+      }
+    }
+  }
+
+  const clean = text.replace(/```(?:json)?/gi, "").replace(/```/g, "").trim();
   try {
     return JSON.parse(clean);
   } catch {
+    const parsed = tryParseBalancedJson(clean);
+    if (parsed.ok) {
+      return parsed.value;
+    }
     throw new Error("Failed to parse Gemini response as JSON");
   }
 };

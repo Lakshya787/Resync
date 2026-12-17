@@ -7,24 +7,35 @@ export default function Card({
   loading = false,
   onClick,
   className = "",
-  bgColor = "bg-white",
+  bgColor = "bg-background",
 }) {
-  // Flat Design Card: solid bgColor, generously padded, rounded-lg.
-  // We avoid shadows. Adding hover transform if interactive.
   const baseStyle = `${bgColor} rounded-lg p-6 transition-all duration-200`;
-  const hoverStyle = onClick ? "cursor-pointer hover:scale-[1.02]" : "";
+  const hoverStyle = onClick
+    ? "cursor-pointer hover:scale-[1.02] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+    : "";
 
-  // Flat design uses borders strictly for emphasis or outline variants.
   const variants = {
     default: "",
     active: "border-4 border-primary",
     danger: "border-4 border-error",
   };
+  const variantClass = variants[variant] || variants.default;
+
+  const handleKeyDown = (e) => {
+    if (!onClick) return;
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      onClick(e);
+    }
+  };
 
   return (
     <div
       onClick={onClick}
-      className={`${baseStyle} ${variants[variant]} ${hoverStyle} ${className}`}
+      onKeyDown={onClick ? handleKeyDown : undefined}
+      role={onClick ? "button" : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      className={`${baseStyle} ${variantClass} ${hoverStyle} ${className}`}
     >
       {loading ? (
         <div className="animate-pulse space-y-4">

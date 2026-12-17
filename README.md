@@ -98,7 +98,3 @@ VITE_PROXY_TARGET=http://localhost:8000
 * Adaptive learning pace
 * Better roadmap generation
 * Collaboration between learners
-
-## Author
-
-Lakshya

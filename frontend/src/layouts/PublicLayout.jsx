@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
-import { Outlet, useNavigate } from "react-router-dom";
+import { Outlet, useLocation, useNavigate } from "react-router-dom";
+import Navbar from "../components/Navbar";
 import Footer from "../components/Footer";
 import Button from "../components/Button";
 import api from "../Api";
 
 export default function PublicLayout() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [status, setStatus] = useState("loading"); // loading | public | error
   const [errorMsg, setErrorMsg] = useState("");
   const [retryKey, setRetryKey] = useState(0);
@@ -71,6 +73,7 @@ export default function PublicLayout() {
 
   return (
     <div className="min-h-screen flex flex-col bg-background text-foreground">
+      {location.pathname === "/about" && <Navbar />}
 
       <main className="flex-1">
         <Outlet />

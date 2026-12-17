@@ -1,7 +1,9 @@
-import { useState, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Api from "../Api.js";
 import { Link } from "react-router-dom";
 import { Brain, Trophy, AlertCircle, Calendar, ChevronDown, ChevronUp, PlayCircle, Trash2, Clock, RotateCcw, FastForward } from "lucide-react";
+
+const PAGE_SIZE = 20;
 
 export default function QuizHistory() {
   const [history, setHistory] = useState([]);
@@ -9,6 +11,10 @@ export default function QuizHistory() {
   const [incompleteHistory, setIncompleteHistory] = useState([]);
   const [analysis, setAnalysis] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const [page, setPage] = useState(1);
+  const [fetchError, setFetchError] = useState("");
   const [expandedId, setExpandedId] = useState(null);
 
   const fmtTime = (secs) => {
@@ -20,31 +26,58 @@ export default function QuizHistory() {
     return `${m}:${String(s % 60).padStart(2, "0")}`;
   };
 
-  useEffect(() => {
-    fetchData();
-  }, []);
+  const syncBuckets = (items) => {
+    setHistory(items);
+    setCompletedHistory(items.filter((q) => Boolean(q.isCompleted)));
+    setIncompleteHistory(items.filter((q) => !q.isCompleted));
+  };
 
-  const fetchData = async () => {
+  const fetchData = useCallback(async () => {
     try {
       setLoading(true);
+      setFetchError("");
       const [historyRes, analysisRes] = await Promise.all([
-        Api.get("/quiz/history"),
-        Api.get("/quiz/weaknesses")
+        Api.get(`/quiz/history?page=1&limit=${PAGE_SIZE}`),
+        Api.get("/quiz/weaknesses"),
       ]);
-      
+
       if (historyRes.data.success) {
-        const h = historyRes.data.history;
-        setHistory(h);
-        setCompletedHistory(h.filter(q => q.isCompleted || q.watchedTill === 0 || !q.watchedTill));
-        setIncompleteHistory(h.filter(q => !q.isCompleted && q.watchedTill > 0));
+        const h = historyRes.data.history || [];
+        syncBuckets(h);
+        setPage(1);
+        setHasMore(Boolean(historyRes.data.pagination?.hasMore));
       }
       if (analysisRes.data.success) {
         setAnalysis(analysisRes.data);
       }
     } catch (error) {
       console.error("Failed to fetch quiz data", error);
+      setFetchError(error.response?.data?.message || "Failed to load quiz history.");
     } finally {
       setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchData();
+  }, [fetchData]);
+
+  const loadMore = async () => {
+    if (loadingMore || !hasMore) return;
+    const nextPage = page + 1;
+    try {
+      setLoadingMore(true);
+      const res = await Api.get(`/quiz/history?page=${nextPage}&limit=${PAGE_SIZE}`);
+      if (res.data.success) {
+        const merged = [...history, ...(res.data.history || [])];
+        syncBuckets(merged);
+        setPage(nextPage);
+        setHasMore(Boolean(res.data.pagination?.hasMore));
+      }
+    } catch (error) {
+      console.error("Failed to load more quiz history", error);
+    } finally {
+      setLoadingMore(false);
     }
   };
 
@@ -55,18 +88,14 @@ export default function QuizHistory() {
   const deleteQuiz = async (id, e) => {
     e.stopPropagation();
     if (!window.confirm("Are you sure you want to delete this quiz record?")) return;
-    
+
     try {
       const res = await Api.delete(`/quiz/history/${id}`);
       if (res.data.success) {
-        const h = history.filter(q => q._id !== id);
-        setHistory(h);
-        setCompletedHistory(h.filter(q => q.isCompleted || q.watchedTill === 0 || !q.watchedTill));
-        setIncompleteHistory(h.filter(q => !q.isCompleted && q.watchedTill > 0));
-        // Optionally refetch analysis if it needs to update
-        const analysisRes = await Api.get("/quiz/weaknesses");
-        if (analysisRes.data.success) {
-          setAnalysis(analysisRes.data);
+        const remaining = history.filter((q) => q._id !== id);
+        syncBuckets(remaining);
+        if (remaining.length === 0) {
+          setAnalysis(null);
         }
       }
     } catch (error) {
@@ -121,7 +150,7 @@ export default function QuizHistory() {
         <div className="flex items-center gap-6 mt-4 md:mt-0">
           <div className="text-right">
             <div className="text-sm font-bold text-foreground/60 uppercase">Score</div>
-            <div className={`text-2xl font-black ${quiz.score / quiz.total >= 0.7 ? 'text-success' : quiz.score / quiz.total >= 0.4 ? 'text-warning' : 'text-error'}`}>
+            <div className={`text-2xl font-black ${(quiz.total > 0 ? quiz.score / quiz.total : 0) >= 0.7 ? 'text-success' : (quiz.total > 0 ? quiz.score / quiz.total : 0) >= 0.4 ? 'text-warning' : 'text-error'}`}>
               {quiz.score}/{quiz.total}
             </div>
           </div>
@@ -158,7 +187,7 @@ export default function QuizHistory() {
                   {!q.isCorrect && (
                     <div className="flex flex-col">
                       <span className="text-foreground/60 font-bold text-xs uppercase">Correct Answer</span>
-                      <span className="font-semibold text-success">{q.correctAnswer}</span>
+                      <span className="font-semibold text-success">{q.answer || q.correctAnswer || "Unavailable"}</span>
                     </div>
                   )}
                 </div>
@@ -174,6 +203,20 @@ export default function QuizHistory() {
     return (
       <div className="p-8 flex justify-center items-center h-full">
         <div className="animate-pulse text-foreground/50 font-bold uppercase tracking-widest">Loading Records...</div>
+      </div>
+    );
+  }
+
+  if (fetchError) {
+    return (
+      <div className="p-8 max-w-2xl mx-auto text-center space-y-4">
+        <p className="text-error font-bold">{fetchError}</p>
+        <button
+          onClick={fetchData}
+          className="px-4 py-2 rounded-md bg-primary text-white font-bold uppercase text-sm"
+        >
+          Retry
+        </button>
       </div>
     );
   }
@@ -257,6 +300,18 @@ export default function QuizHistory() {
             </div>
           )}
         </section>
+
+        {hasMore && (
+          <div className="flex justify-center pt-4">
+            <button
+              onClick={loadMore}
+              disabled={loadingMore}
+              className="px-6 py-2 rounded-md border-2 border-border font-bold uppercase text-sm hover:border-primary transition-colors disabled:opacity-50"
+            >
+              {loadingMore ? "Loading..." : "Load More"}
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

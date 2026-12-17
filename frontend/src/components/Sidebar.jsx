@@ -1,14 +1,26 @@
-import { NavLink, Link } from "react-router-dom";
-import { useState } from "react";
-import { LayoutDashboard, Target, ListChecks, CheckSquare, Folder, Calendar, Map, Settings, Menu, Video, Trophy, Moon, Sun, LogOut } from "lucide-react";
+import { NavLink } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { LayoutDashboard, Target, ListChecks, CheckSquare, Folder, Calendar, Map, Settings, Menu, X, Video, Trophy, Moon, Sun, LogOut } from "lucide-react";
 import api, { clearCsrfToken } from "../Api.js";
 
 export default function Sidebar() {
 
   const [expanded, setExpanded] = useState(true);
+  const [mobileOpen, setMobileOpen] = useState(false);
   const [isDark, setIsDark] = useState(() =>
     document.documentElement.classList.contains("dark")
   );
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") {
+        setMobileOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [mobileOpen]);
 
   const toggleTheme = () => {
     const root = document.documentElement;
@@ -24,7 +36,7 @@ export default function Sidebar() {
   };
 
   const base =
-    "flex items-center gap-3 rounded-md px-3 py-3 text-sm font-semibold transition-all duration-200";
+    "flex items-center gap-3 rounded-md px-3 py-3 text-sm font-semibold transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary";
 
   const active =
     "bg-primary text-white scale-[1.02]";
@@ -42,96 +54,154 @@ export default function Sidebar() {
     // productivity features
     { name: "Calendar", path: "/calendar", icon: Calendar },
     { name: "Roadmap", path: "/roadmap", icon: Map },
-    { name: "Video Study", path: "/video-study", icon: Video }, // NEW
+    { name: "Video Study", path: "/video-study", icon: Video },
     { name: "Watch History", path: "/quiz-history", icon: Trophy },
 
     // system
     { name: "Settings", path: "/settings", icon: Settings }
   ];
 
+  const showLabels = expanded || mobileOpen;
+  const themeLabel = isDark ? "Light Mode" : "Dark Mode";
+
   return (
-    <aside
-      className={`${
-        expanded ? "w-64" : "w-20"
-      } bg-background border-r-2 border-border p-4 flex flex-col transition-all duration-300`}
-    >
-
-      {/* HEADER */}
-      <div className="flex items-center justify-between mb-8">
-
-        {expanded && (
-          <div className="flex items-center gap-2">
-            <img src="/Icon.png" alt="Resync" className="w-8 h-8" />
-            <span className="text-lg font-bold text-foreground uppercase tracking-wider">
-              Resync
-            </span>
-          </div>
-        )}
+    <>
+      {/* MOBILE TOP BAR */}
+      <div className="flex md:hidden items-center justify-between px-4 py-3 border-b-2 border-border bg-background shrink-0">
+        <div className="flex items-center gap-2">
+          <img src="/Icon.png" alt="Resync" className="w-8 h-8" />
+          <span className="text-lg font-bold text-foreground uppercase tracking-wider">
+            Resync
+          </span>
+        </div>
 
         <button
-          onClick={() => setExpanded(!expanded)}
-          className="text-foreground shrink-0 p-2 hover:bg-muted rounded-md transition-colors"
+          type="button"
+          onClick={() => setMobileOpen((open) => !open)}
+          aria-label={mobileOpen ? "Close navigation menu" : "Open navigation menu"}
+          aria-expanded={mobileOpen}
+          className="text-foreground p-2 hover:bg-muted rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >
-          <Menu size={20} />
+          {mobileOpen ? <X size={22} /> : <Menu size={22} />}
         </button>
-
       </div>
 
-      {/* NAVIGATION */}
-      <nav className="flex-1 space-y-2">
+      {/* MOBILE BACKDROP */}
+      {mobileOpen && (
+        <div
+          aria-hidden="true"
+          onClick={() => setMobileOpen(false)}
+          className="fixed inset-0 bg-black/50 z-30 md:hidden"
+        />
+      )}
 
-        {navItems.map((item) => {
+      {/* SIDEBAR / MOBILE DRAWER */}
+      <aside
+        aria-label="Sidebar navigation"
+        className={`fixed inset-y-0 left-0 z-40 w-64 md:static ${
+          expanded ? "md:w-64" : "md:w-20"
+        } ${
+          mobileOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0"
+        } bg-background border-r-2 border-border p-4 flex flex-col transition-all duration-300`}
+      >
 
-          const Icon = item.icon;
+        {/* HEADER */}
+        <div className="flex items-center justify-between mb-8">
 
-          return (
-            <NavLink
-              key={item.path}
-              to={item.path}
-              title={!expanded ? item.name : ""}
-              className={({ isActive }) =>
-                `${base} ${isActive ? active : inactive}`
+          {showLabels && (
+            <div className="flex items-center gap-2">
+              <img src="/Icon.png" alt="Resync" className="w-8 h-8" />
+              <span className="text-lg font-bold text-foreground uppercase tracking-wider">
+                Resync
+              </span>
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setExpanded(!expanded)}
+            aria-label={expanded ? "Collapse sidebar" : "Expand sidebar"}
+            aria-expanded={expanded}
+            className="hidden md:inline-flex text-foreground shrink-0 p-2 hover:bg-muted rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            <Menu size={20} />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setMobileOpen(false)}
+            aria-label="Close navigation menu"
+            className="md:hidden text-foreground shrink-0 p-2 hover:bg-muted rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            <X size={20} />
+          </button>
+
+        </div>
+
+        {/* NAVIGATION */}
+        <nav aria-label="Main menu" className="flex-1 space-y-2 overflow-y-auto">
+
+          {navItems.map((item) => {
+
+            const Icon = item.icon;
+
+            return (
+              <NavLink
+                key={item.path}
+                to={item.path}
+                aria-label={item.name}
+                title={!showLabels ? item.name : undefined}
+                onClick={() => setMobileOpen(false)}
+                className={({ isActive }) =>
+                  `${base} ${isActive ? active : inactive} ${showLabels ? "" : "justify-center"}`
+                }
+              >
+
+                <Icon size={20} strokeWidth={2.5} aria-hidden="true" />
+
+                {showLabels && <span>{item.name}</span>}
+
+              </NavLink>
+            );
+
+          })}
+
+        </nav>
+
+        {/* FOOTER */}
+        <div className="pt-4 border-t-2 border-border flex flex-col gap-2">
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={themeLabel}
+            title={!showLabels ? themeLabel : undefined}
+            className={`w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm font-semibold transition-all duration-200 text-foreground/70 hover:text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${showLabels ? "justify-start" : "justify-center"}`}
+          >
+            {isDark ? <Sun size={20} strokeWidth={2.5} aria-hidden="true" /> : <Moon size={20} strokeWidth={2.5} aria-hidden="true" />}
+            {showLabels && <span>{themeLabel}</span>}
+          </button>
+
+          <button
+            type="button"
+            aria-label="Logout"
+            title={!showLabels ? "Logout" : undefined}
+            onClick={async () => {
+              try {
+                await api.post('/auth/logout');
+              } catch (e) {
+                console.error(e);
               }
-            >
+              clearCsrfToken();
+              window.location.href = "/login";
+            }}
+            className={`w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm font-semibold text-error/80 hover:text-error hover:bg-error/10 transition-all duration-200 uppercase tracking-widest focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error ${showLabels ? "justify-start" : "justify-center"}`}
+          >
+            <LogOut size={20} strokeWidth={2.5} aria-hidden="true" />
+            {showLabels && <span>Logout</span>}
+          </button>
+        </div>
 
-              <Icon size={20} strokeWidth={2.5} />
-
-              {expanded && <span>{item.name}</span>}
-
-            </NavLink>
-          );
-
-        })}
-
-      </nav>
-
-    {/* FOOTER */}
-      <div className="pt-4 border-t-2 border-border flex flex-col gap-2">
-        <button
-          onClick={toggleTheme}
-          className={`w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm font-semibold transition-all duration-200 text-foreground/70 hover:text-foreground hover:bg-muted ${expanded ? "justify-start" : "justify-center"}`}
-        >
-          {isDark ? <Sun size={20} strokeWidth={2.5} /> : <Moon size={20} strokeWidth={2.5} />}
-          {expanded && <span>{isDark ? "Light Mode" : "Dark Mode"}</span>}
-        </button>
-
-        <button
-          onClick={async () => {
-            try {
-              await api.post('/auth/logout');
-            } catch (e) {
-              console.error(e);
-            }
-            clearCsrfToken();
-            window.location.href = "/login";
-          }}
-          className={`w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm font-semibold text-error/80 hover:text-error hover:bg-error/10 transition-all duration-200 uppercase tracking-widest ${expanded ? "justify-start" : "justify-center"}`}
-        >
-          <LogOut size={20} strokeWidth={2.5} />
-          {expanded && <span>Logout</span>}
-        </button>
-      </div>
-
-    </aside>
+      </aside>
+    </>
   );
 }

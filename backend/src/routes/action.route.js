@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { authMiddleware } from "../middlewares/auth.middleware.js";
+import { aiRateLimiter } from "../middlewares/rateLimit.middleware.js";
 
 import {
   getActiveAction,
@@ -48,6 +49,7 @@ COMPLETE ACTION
 actionRouter.post(
   "/complete",
   authMiddleware,
+  aiRateLimiter,
   completeAction
 );
 

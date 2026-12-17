@@ -1,51 +1,11 @@
 """
-YouTube Transcript Extractor
-============================
+YouTube Transcript Extractor (Dynamic Time Window Support)
+========================================================
 Fetches transcripts via youtube-transcript-api with a MongoDB caching layer.
 Optionally enriches documents with YouTube Data API v3 metadata.
-
-Fetch priority:
-  0. MongoDB cache          — instant, no API call
-  1. youtube-transcript-api — direct YouTube fetch (cookies bypass supported)
-
-Optional enrichment (set YOUTUBE_API_KEY in .env):
-  - Video title, channel name, published date
-  - View / like / comment counts
-  - Subscriber count
-  - Description analysis (citation links, disclaimer, spam signals)
-
-Install dependencies:
-    pip install youtube-transcript-api pymongo python-dotenv requests
-    pip install google-api-python-client  # optional, for metadata
-
-.env  (at backend/):
-    MONGODB_URI=mongodb+srv://<user>:<pass>@cluster.mongodb.net
-    YOUTUBE_API_KEY=AIza...   # optional — enables metadata enrichment
-
-Usage — interactive:
-    python transcriptSource.py
-    python transcriptSource.py https://www.youtube.com/watch?v=VIDEO_ID
-
-Usage — with time window (dynamic loading):
-    python transcriptSource.py <URL> --end-time 300
-        → only transcript up to 5 minutes (300 seconds)
-
-    python transcriptSource.py <URL> --start-time 60 --end-time 300
-        → transcript between 1 min and 5 min
-
-Usage — Node.js bridge (JSON mode):
-    python transcriptSource.py <URL> --json
-    python transcriptSource.py <URL> --json --end-time 300
-    python transcriptSource.py <URL> --json --start-time 60 --end-time 300
-    → single JSON line on stdout, all debug logs on stderr
-
-Import:
-    from transcriptSource import get_transcript, get_transcript_window
-    text, source = get_transcript("https://...")
-    text, source = get_transcript_window("https://...", end_time=300)
-    text, source = get_transcript_window("https://...", start_time=60, end_time=300)
 """
 
+import math
 import os
 import re
 import sys
@@ -96,7 +56,6 @@ try:
         IpBlocked,
         RequestBlocked,
     )
-    import http.cookiejar
     import requests
 
     cookie_paths = [
@@ -260,30 +219,51 @@ def _cache_set(video_id: str, transcript: str, source: str, metadata: dict = Non
 # Video ID Parsing
 # ══════════════════════════════════════════════════════════════════════════════
 
+YOUTUBE_ID_PATTERN = re.compile(r'^[A-Za-z0-9_-]{11}$')
+YOUTUBE_HOSTS = {
+    "youtube.com",
+    "www.youtube.com",
+    "m.youtube.com",
+    "music.youtube.com",
+}
+YOUTU_BE_HOSTS = {"youtu.be", "www.youtu.be"}
+
+
 def extract_video_id(url: str) -> Optional[str]:
     """
-    Extract an 11-char video ID from any YouTube URL format.
+    Extract and validate an 11-char YouTube video ID from a strict YouTube URL or raw ID.
     """
-    if not url:
+    if not url or not isinstance(url, str):
         return None
     url = url.strip()
+
+    if YOUTUBE_ID_PATTERN.fullmatch(url):
+        return url
+
     try:
         parsed = urlparse(url)
     except Exception:
         return None
 
-    if "youtube.com" in parsed.netloc:
+    if parsed.scheme not in ("http", "https"):
+        return None
+
+    host = (parsed.hostname or "").lower()
+    candidate = None
+
+    if host in YOUTUBE_HOSTS:
         if parsed.path == "/watch":
-            return parse_qs(parsed.query).get("v", [None])[0]
-        for prefix in ("/embed/", "/v/", "/shorts/"):
-            if parsed.path.startswith(prefix):
-                return parsed.path.split(prefix)[1].split("/")[0].split("?")[0]
+            candidate = parse_qs(parsed.query).get("v", [None])[0]
+        else:
+            for prefix in ("/embed/", "/v/", "/shorts/"):
+                if parsed.path.startswith(prefix):
+                    candidate = parsed.path[len(prefix):].split("/")[0].split("?")[0]
+                    break
+    elif host in YOUTU_BE_HOSTS:
+        candidate = parsed.path.lstrip("/").split("/")[0].split("?")[0]
 
-    if "youtu.be" in parsed.netloc:
-        return parsed.path.lstrip("/").split("?")[0]
-
-    if re.match(r'^[A-Za-z0-9_-]{11}$', url):
-        return url
+    if candidate and YOUTUBE_ID_PATTERN.fullmatch(candidate):
+        return candidate
 
     return None
 
@@ -350,9 +330,9 @@ def _filter_segments_by_time(
         if seg_end <= start_time:
             continue
 
-        # Stop once segments start entirely after our end
+        # Skip segments starting at or after end_time, without assuming strict monotonic sorting
         if end_time is not None and seg_start >= end_time:
-            break
+            continue
 
         result.append(seg)
 
@@ -525,13 +505,34 @@ def _fetch_enriched_metadata(video_id: str) -> dict:
 # Transcript Fetch — youtube-transcript-api (returns raw segments)
 # ══════════════════════════════════════════════════════════════════════════════
 
+MAX_LANG_SCAN = 5
+
+
+def _extract_snippet_fields(entry) -> Tuple[float, float, str]:
+    """Safely extract (start, duration, text) from either a FetchedTranscriptSnippet or a dict."""
+    if isinstance(entry, dict):
+        start = entry.get("start", 0.0)
+        duration = entry.get("duration", 0.0)
+        text = entry.get("text", "")
+    else:
+        start = getattr(entry, "start", None)
+        duration = getattr(entry, "duration", None)
+        text = getattr(entry, "text", None)
+
+    return (
+        0.0 if start is None else start,
+        0.0 if duration is None else duration,
+        "" if text is None else text,
+    )
+
+
 def _fetch_segments_via_official_api(video_id: str) -> Tuple[list, str]:
     """
     Fetch ALL transcript segments (with timestamps) using youtube-transcript-api.
 
     Returns:
-        (segments, "official") on success  — segments: [{start, duration, text}, ...]
-        ([],        "failed")  on failure
+        (segments, "official") on success
+        ([],        status)    where status in {"blocked", "disabled", "unavailable", "no_transcript", "failed"}
     """
     print(f"[YT-API] Fetching: {video_id}", file=sys.stderr)
 
@@ -539,10 +540,16 @@ def _fetch_segments_via_official_api(video_id: str) -> Tuple[list, str]:
         transcript_list = _yta.list(video_id)
     except (IpBlocked, RequestBlocked):
         print("[YT-API] ❌ IP/Request blocked — add cookies.txt to bypass", file=sys.stderr)
-        return [], "failed"
+        return [], "blocked"
     except TranscriptsDisabled:
         print("[YT-API] Transcripts disabled for this video", file=sys.stderr)
-        return [], "failed"
+        return [], "disabled"
+    except VideoUnavailable:
+        print("[YT-API] Video unavailable", file=sys.stderr)
+        return [], "unavailable"
+    except NoTranscriptFound:
+        print("[YT-API] No transcript tracks found", file=sys.stderr)
+        return [], "no_transcript"
     except Exception as e:
         print(f"[YT-API] List unavailable: {type(e).__name__}", file=sys.stderr)
         return [], "failed"
@@ -555,8 +562,7 @@ def _fetch_segments_via_official_api(video_id: str) -> Tuple[list, str]:
         candidate         = transcript_list.find_transcript(["en", "en-US", "en-GB"])
         candidate_entries = candidate.fetch()
         candidate_text    = " ".join(
-            e.text if hasattr(e, "text") else e.get("text", "")
-            for e in candidate_entries
+            str(_extract_snippet_fields(e)[2]) for e in candidate_entries
         ).strip()
 
         if is_english_text(candidate_text):
@@ -566,16 +572,20 @@ def _fetch_segments_via_official_api(video_id: str) -> Tuple[list, str]:
             print(f"[YT-API] Transcript tagged as '{candidate.language}' is not actually English.", file=sys.stderr)
     except NoTranscriptFound:
         pass
+    except Exception as e:
+        print(f"[YT-API] English candidate fetch failed: {type(e).__name__}", file=sys.stderr)
 
-    # 2. Scan all transcripts for genuine English
+    # 2. Scan up to MAX_LANG_SCAN tracks for genuine English (prevents timeout on 30+ tracks)
     if not entries:
-        print("[YT-API] Searching all transcripts for valid English text...", file=sys.stderr)
-        for t in transcript_list:
+        print("[YT-API] Searching transcripts for valid English text...", file=sys.stderr)
+        for idx, t in enumerate(transcript_list):
+            if idx >= MAX_LANG_SCAN:
+                print(f"[YT-API] Stopping language scan after {MAX_LANG_SCAN} tracks", file=sys.stderr)
+                break
             try:
                 t_entries = t.fetch()
                 t_text    = " ".join(
-                    e.text if hasattr(e, "text") else e.get("text", "")
-                    for e in t_entries
+                    str(_extract_snippet_fields(e)[2]) for e in t_entries
                 ).strip()
                 if is_english_text(t_text):
                     transcript = t
@@ -602,27 +612,28 @@ def _fetch_segments_via_official_api(video_id: str) -> Tuple[list, str]:
                     entries    = translated.fetch()
                     transcript = translated
         except Exception as e:
-            print(f"[YT-API] Translation fallback failed: {e}", file=sys.stderr)
+            print(f"[YT-API] Translation fallback failed: {type(e).__name__}", file=sys.stderr)
 
     if not entries:
-        return [], "failed"
+        return [], "no_transcript"
 
     # Normalise entries → [{start, duration, text}]
     segments = []
     for e in entries:
-        start    = getattr(e, "start",    None) or e.get("start",    0.0)
-        duration = getattr(e, "duration", None) or e.get("duration", 0.0)
-        text     = getattr(e, "text",     None) or e.get("text",     "")
-        cleaned  = clean_transcript(text)
-        if cleaned.strip():
-            segments.append({
-                "start":    round(float(start),    2),
-                "duration": round(float(duration), 2),
-                "text":     cleaned,
-            })
+        raw_start, raw_duration, raw_text = _extract_snippet_fields(e)
+        cleaned = clean_transcript(str(raw_text))
+        if cleaned:
+            try:
+                segments.append({
+                    "start":    round(float(raw_start), 2),
+                    "duration": round(float(raw_duration), 2),
+                    "text":     cleaned,
+                })
+            except (TypeError, ValueError):
+                continue
 
     if len(segments) < 1:
-        return [], "failed"
+        return [], "no_transcript"
 
     gen_tag = "Auto-Generated" if transcript.is_generated else "Manual"
     total_words = len(_segments_to_text(segments).split())
@@ -680,14 +691,7 @@ def _fetch_via_supadata(video_id: str) -> Tuple[str, str]:
 # ══════════════════════════════════════════════════════════════════════════════
 
 def get_transcript(url: str) -> Tuple[str, str]:
-    """
-    Extract and clean the FULL transcript from a YouTube video URL.
-
-    Returns:
-        (transcript_text, source)
-        source = "cache" | "official" | "supadata" | "none"
-    """
-    text, source, _ = _get_transcript_internal(url, start_time=0.0, end_time=None)
+    text, source, _, _ = _get_transcript_internal(url, start_time=0.0, end_time=None)
     return text, source
 
 
@@ -696,29 +700,7 @@ def get_transcript_window(
     start_time: float = 0.0,
     end_time: Optional[float] = None,
 ) -> Tuple[str, str]:
-    """
-    Extract transcript for a specific time window of a YouTube video.
-
-    This fetches (and caches) ALL segments once, then slices the requested
-    window — so repeated calls with different windows are nearly free.
-
-    Args:
-        url:        YouTube video URL or raw 11-char video ID
-        start_time: Window start in seconds (default 0 = beginning)
-        end_time:   Window end in seconds (default None = full video)
-
-    Returns:
-        (transcript_text, source)
-        source = "cache" | "official" | "supadata" | "none"
-
-    Example:
-        # User has watched 5 of 10 minutes → load only those 5 mins
-        text, src = get_transcript_window(url, end_time=300)
-
-        # Watched between 2 min and 7 min
-        text, src = get_transcript_window(url, start_time=120, end_time=420)
-    """
-    text, source, _ = _get_transcript_internal(url, start_time=start_time, end_time=end_time)
+    text, source, _, _ = _get_transcript_internal(url, start_time=start_time, end_time=end_time)
     return text, source
 
 
@@ -726,20 +708,14 @@ def _get_transcript_internal(
     url: str,
     start_time: float = 0.0,
     end_time: Optional[float] = None,
-) -> Tuple[str, str, list]:
+) -> Tuple[str, str, list, str]:
     """
-    Internal implementation. Returns (text, source, all_segments).
-
-    Fetch priority:
-      0. MongoDB cache (segments)  — instant, slice to window
-      1. MongoDB cache (flat text) — only if no segment cache; no slicing possible
-      2. youtube-transcript-api    — fetch segments, cache, slice window
-      3. Supadata API              — cloud-safe fallback (no timestamp slicing)
+    Internal implementation. Returns (text, source, all_segments, status_code).
     """
     video_id = extract_video_id(url)
     if not video_id:
         print(f"[ERROR] Cannot parse video ID from: {url}", file=sys.stderr)
-        return "", "none", []
+        return "", "none", [], "INVALID_INPUT"
 
     canonical_url = f"https://www.youtube.com/watch?v={video_id}"
     windowed = end_time is not None or start_time > 0
@@ -757,43 +733,62 @@ def _get_transcript_internal(
     if cached_segments:
         filtered = _filter_segments_by_time(cached_segments, start_time, end_time)
         text     = _segments_to_text(filtered)
+        if windowed:
+            if text.strip():
+                _log_window_result(filtered, start_time, end_time)
+                return text, "cache", cached_segments, "OK"
+            return "", "empty_window", cached_segments, "EMPTY_WINDOW"
         if text and len(text.split()) > MIN_WORDS:
             _log_window_result(filtered, start_time, end_time)
-            return text, "cache", cached_segments
+            return text, "cache", cached_segments, "OK"
 
-    # ── 1. MongoDB flat-text cache (no timestamps — fallback for old docs) ───
+    # ── 1. MongoDB flat-text cache (no timestamps — non-windowed only) ──────
     if not windowed:
         cached = _cache_get(video_id)
         if cached:
             text, source = cached
             if text and len(text.split()) > MIN_WORDS:
-                return text, source, []
+                return text, source, [], "OK"
 
     # ── 2. youtube-transcript-api (timestamped segments) ─────────────────────
-    segments, source = _fetch_segments_via_official_api(video_id)
+    segments, source_or_err = _fetch_segments_via_official_api(video_id)
     if segments:
         full_text = _segments_to_text(segments)
         if len(full_text.split()) > MIN_WORDS:
             metadata = _fetch_enriched_metadata(video_id)
-            _cache_set(video_id, full_text, source, metadata, segments=segments)
+            _cache_set(video_id, full_text, source_or_err, metadata, segments=segments)
 
             filtered = _filter_segments_by_time(segments, start_time, end_time)
             text     = _segments_to_text(filtered)
+            if windowed and not text.strip():
+                return "", "empty_window", segments, "EMPTY_WINDOW"
             _log_window_result(filtered, start_time, end_time)
-            return text, source, segments
+            return text, source_or_err, segments, "OK"
+
+    if source_or_err == "disabled":
+        return "", "disabled", [], "DISABLED"
+    if source_or_err == "unavailable":
+        return "", "unavailable", [], "UNAVAILABLE"
 
     # ── 3. Supadata fallback (plain text, no timestamps) ─────────────────────
+    if windowed:
+        # Supadata lacks timestamps; refuse to silently return full-video spoilers for a partial watch window
+        if source_or_err == "blocked":
+            return "", "window_unavailable", [], "WINDOW_UNAVAILABLE"
+        return "", "window_unavailable", [], "WINDOW_UNAVAILABLE"
+
     print("[RESULT] Direct fetch failed — trying Supadata fallback...", file=sys.stderr)
     text, source = _fetch_via_supadata(video_id)
     if text and len(text.split()) > MIN_WORDS:
         cleaned = clean_transcript(text)
         _cache_set(video_id, cleaned, source)
-        if windowed:
-            print("[WARN] Supadata returned no timestamps — returning full transcript", file=sys.stderr)
-        return cleaned, source, []
+        return cleaned, source, [], "OK"
+
+    if source_or_err == "blocked":
+        return "", "blocked", [], "IP_BLOCKED"
 
     print("[RESULT] No transcript retrieved", file=sys.stderr)
-    return "", "none", []
+    return "", "none", [], "NOT_FOUND"
 
 
 def _log_window_result(filtered: list, start_time: float, end_time: Optional[float]) -> None:
@@ -837,26 +832,43 @@ def get_transcript_with_timestamps(url: str) -> list:
 
 def _parse_time_arg(val: str) -> float:
     """
-    Parse a time argument that can be:
+    Parse a non-negative finite time argument:
       - Plain seconds: "300"
       - MM:SS format:  "5:00"
       - HH:MM:SS:      "1:05:00"
     """
     val = val.strip()
     if ":" in val:
-        parts = val.split(":")
-        parts = [float(p) for p in parts]
+        parts = [float(p) for p in val.split(":")]
         if len(parts) == 2:
-            return parts[0] * 60 + parts[1]
+            seconds = parts[0] * 60 + parts[1]
         elif len(parts) == 3:
-            return parts[0] * 3600 + parts[1] * 60 + parts[2]
-    return float(val)
+            seconds = parts[0] * 3600 + parts[1] * 60 + parts[2]
+        else:
+            raise ValueError("Invalid time format")
+    else:
+        seconds = float(val)
+
+    if not math.isfinite(seconds) or seconds < 0:
+        raise ValueError("Time must be a finite non-negative number")
+    return seconds
 
 
 def _exit_json(payload: dict, code: int = 0):
     """Write a single JSON line to stdout and exit."""
     print(_json.dumps(payload))
     sys.exit(code)
+
+
+ERROR_MESSAGES = {
+    "INVALID_INPUT": "Invalid YouTube URL or time window",
+    "DISABLED": "Transcripts are disabled for this video",
+    "UNAVAILABLE": "Video is unavailable or private",
+    "EMPTY_WINDOW": "No spoken captions were found in the watched time range",
+    "WINDOW_UNAVAILABLE": "Timestamped captions are unavailable for watched-window mode",
+    "IP_BLOCKED": "YouTube temporarily blocked transcript requests from this server",
+    "NOT_FOUND": "No transcript could be retrieved for this video",
+}
 
 
 if __name__ == "__main__":
@@ -874,23 +886,32 @@ if __name__ == "__main__":
 
     args = parser.parse_args()
 
-    start_time = _parse_time_arg(args.start_time)
-    end_time   = _parse_time_arg(args.end_time) if args.end_time else None
-    windowed   = end_time is not None or start_time > 0
-
     # ── JSON mode — called by Node.js transcriptController ───────────────────
     if args.json:
+        try:
+            start_time = _parse_time_arg(args.start_time)
+            end_time   = _parse_time_arg(args.end_time) if args.end_time is not None else None
+        except ValueError:
+            _exit_json({"error": ERROR_MESSAGES["INVALID_INPUT"], "code": "INVALID_INPUT"}, code=1)
+
+        if end_time is not None and end_time <= start_time:
+            _exit_json({"error": "End time must be greater than start time", "code": "INVALID_INPUT"}, code=1)
+
+        windowed = end_time is not None or start_time > 0
+
         if not args.url:
-            _exit_json({"error": "No URL provided"}, code=1)
+            _exit_json({"error": "No URL provided", "code": "INVALID_INPUT"}, code=1)
 
         url = args.url.strip()
         try:
-            transcript, source = get_transcript_window(url, start_time=start_time, end_time=end_time)
+            transcript, source, _, status_code = _get_transcript_internal(url, start_time=start_time, end_time=end_time)
         except Exception as exc:
-            _exit_json({"error": str(exc)}, code=1)
+            print(f"[INTERNAL_ERROR] {type(exc).__name__}: {exc}", file=sys.stderr)
+            _exit_json({"error": "Transcript extraction failed", "code": "INTERNAL_ERROR"}, code=1)
 
-        if not transcript:
-            _exit_json({"error": "No transcript could be retrieved"}, code=1)
+        if status_code != "OK" or not transcript:
+            err_msg = ERROR_MESSAGES.get(status_code, ERROR_MESSAGES["NOT_FOUND"])
+            _exit_json({"error": err_msg, "code": status_code or "NOT_FOUND"}, code=1)
 
         vid = extract_video_id(url) or ""
         payload = {
@@ -903,6 +924,10 @@ if __name__ == "__main__":
             payload["startTime"] = start_time
             payload["endTime"]   = end_time
         _exit_json(payload)
+
+    start_time = _parse_time_arg(args.start_time)
+    end_time   = _parse_time_arg(args.end_time) if args.end_time else None
+    windowed   = end_time is not None or start_time > 0
 
     # ── Interactive / manual mode ─────────────────────────────────────────────
     print("\n" + "=" * 55)

@@ -1,4 +1,4 @@
-import { rateLimit } from "express-rate-limit";
+import { rateLimit, ipKeyGenerator } from "express-rate-limit";
 
 export const authRateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
@@ -14,6 +14,7 @@ export const authRateLimiter = rateLimit({
 export const aiRateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   limit: 30,
+  keyGenerator: (req) => req.user?._id?.toString() || ipKeyGenerator(req.ip),
   standardHeaders: true,
   legacyHeaders: false,
   message: {

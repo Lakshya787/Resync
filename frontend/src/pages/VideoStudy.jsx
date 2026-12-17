@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import Card from "../components/Card.jsx";
 import Button from "../components/Button.jsx";
 import api from "../Api.js";
+import { canonicalYoutubeUrl, extractYoutubeVideoId } from "../utils/youtube.js";
 
 // ── Utility ──────────────────────────────────────────────────────────────────
 const fmtTime = (secs) => {
@@ -12,18 +13,7 @@ const fmtTime = (secs) => {
   return `${m}:${String(s % 60).padStart(2, "0")}`;
 };
 
-const extractVideoId = (url) => {
-  try {
-    const u = new URL(url);
-    if (u.hostname.includes("youtube.com")) {
-      if (u.pathname === "/watch") return u.searchParams.get("v");
-      if (u.pathname.startsWith("/embed/")) return u.pathname.split("/")[2];
-      if (u.pathname.startsWith("/shorts/")) return u.pathname.split("/")[2];
-    }
-    if (u.hostname.includes("youtu.be")) return u.pathname.slice(1).split("?")[0];
-  } catch { /* ignore invalid URL */ }
-  return null;
-};
+const MAX_QUIZ_TRANSCRIPT_CHARS = 12000;
 
 // ── Main Component ────────────────────────────────────────────────────────────
 const VideoStudy = () => {
@@ -47,19 +37,28 @@ const VideoStudy = () => {
   const [quizState, setQuizState]                         = useState("not_started");
   const [difficulty, setDifficulty]                       = useState("Medium");
   const [questions, setQuestions]                         = useState([]);
+  const [quizToken, setQuizToken]                         = useState("");
   const [currentQuestionIndex, setCurrentQuestionIndex]   = useState(0);
   const [selectedOption, setSelectedOption]               = useState(null);
+  const [currentFeedback, setCurrentFeedback]             = useState(null);
+  const [checkingAnswer, setCheckingAnswer]               = useState(false);
   const [score, setScore]                                 = useState(0);
   const [wrongTopics, setWrongTopics]                     = useState([]);
   const [quizError, setQuizError]                         = useState("");
+  const [saveError, setSaveError]                         = useState("");
+  const [savingResult, setSavingResult]                   = useState(false);
   const [userAnswers, setUserAnswers]                     = useState([]);
+  const [selectedAnswers, setSelectedAnswers]             = useState([]);
 
   // YouTube player (partial mode only)
-  const wrapperRef      = useRef(null);
-  const playerRef       = useRef(null);
-  const intervalRef     = useRef(null);
-  const sessionStartRef = useRef(0);
-  const currentTimeRef  = useRef(0);
+  const wrapperRef        = useRef(null);
+  const playerRef         = useRef(null);
+  const intervalRef       = useRef(null);
+  const wakeTimerRef      = useRef(null);
+  const sessionStartRef   = useRef(0);
+  const currentTimeRef    = useRef(0);
+  const lastTickTimeRef   = useRef(0);
+  const watchedSecondsRef = useRef(0);
   const [watchedSeconds, setWatchedSeconds] = useState(0);
   const [startAt, setStartAt] = useState(0);
 
@@ -68,16 +67,23 @@ const VideoStudy = () => {
     const qUrl = params.get("url");
     const qStart = params.get("start");
     if (qUrl) {
-      setUrlInput(qUrl);
-      const id = extractVideoId(qUrl);
+      const id = extractYoutubeVideoId(qUrl);
       if (id) {
+        const canonical = canonicalYoutubeUrl(id);
+        setUrlInput(canonical);
         setVideoId(id);
-        setVideoUrl(qUrl);
+        setVideoUrl(canonical);
       }
     }
     if (qStart) {
-      setStartAt(parseInt(qStart, 10) || 0);
+      setStartAt(Math.max(0, parseInt(qStart, 10) || 0));
     }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      clearTimeout(wakeTimerRef.current);
+    };
   }, []);
 
   // ── Load YouTube IFrame API script once ──────────────────────────────────
@@ -99,30 +105,52 @@ const VideoStudy = () => {
       playerRef.current = null;
     }
     setWatchedSeconds(0);
-    sessionStartRef.current = 0;
-    currentTimeRef.current  = 0;
+    sessionStartRef.current   = 0;
+    currentTimeRef.current    = 0;
+    lastTickTimeRef.current   = 0;
+    watchedSecondsRef.current = 0;
 
     if (!videoId || studyMode !== "partial") return;
 
+    let restoredReadyHandler = null;
+    let active = true;
+
     const initPlayer = () => {
-      // Create an isolated container for the iframe so React doesn't overwrite it
+      if (!active) return;
       if (wrapperRef.current) {
         wrapperRef.current.innerHTML = '<div id="yt-player"></div>';
       }
-      
+
       playerRef.current = new window.YT.Player("yt-player", {
         videoId,
         playerVars: { autoplay: 0, modestbranding: 1, rel: 0, start: startAt },
         events: {
           onReady: (e) => {
-            sessionStartRef.current = e.target.getCurrentTime() || 0;
-            currentTimeRef.current  = sessionStartRef.current;
+            const initial = Math.max(0, e.target.getCurrentTime() || 0);
+            sessionStartRef.current   = initial;
+            currentTimeRef.current    = initial;
+            lastTickTimeRef.current   = initial;
+            watchedSecondsRef.current = 0;
+
             intervalRef.current = setInterval(() => {
-              if (playerRef.current && playerRef.current.getCurrentTime) {
-                const t = playerRef.current.getCurrentTime();
-                currentTimeRef.current = t;
-                setWatchedSeconds(Math.max(0, Math.floor(t - sessionStartRef.current)));
+              if (!playerRef.current?.getCurrentTime) return;
+              const t = Math.max(0, playerRef.current.getCurrentTime() || 0);
+              const playerState = playerRef.current.getPlayerState?.();
+              const prevT = lastTickTimeRef.current;
+              const delta = t - prevT;
+
+              // Reset continuous watch window if user seeked/jumped instead of watching continuously
+              if (delta < -1 || delta > 4) {
+                sessionStartRef.current   = t;
+                watchedSecondsRef.current = 0;
+                setWatchedSeconds(0);
+              } else if (playerState === 1 && delta > 0) {
+                watchedSecondsRef.current += delta;
+                setWatchedSeconds(Math.floor(watchedSecondsRef.current));
               }
+
+              lastTickTimeRef.current = t;
+              currentTimeRef.current  = t;
             }, 1000);
           },
         },
@@ -133,22 +161,41 @@ const VideoStudy = () => {
       initPlayer();
     } else {
       const prev = window.onYouTubeIframeAPIReady;
+      restoredReadyHandler = () => { prev?.(); };
       window.onYouTubeIframeAPIReady = () => { prev?.(); initPlayer(); };
     }
 
-    return () => clearInterval(intervalRef.current);
+    return () => {
+      active = false;
+      clearInterval(intervalRef.current);
+      if (restoredReadyHandler && window.onYouTubeIframeAPIReady !== restoredReadyHandler) {
+        window.onYouTubeIframeAPIReady = restoredReadyHandler;
+      }
+      if (playerRef.current?.destroy) {
+        try {
+          playerRef.current.destroy();
+        } catch { /* ignore player destroy error */ }
+        playerRef.current = null;
+      }
+    };
   }, [videoId, studyMode, startAt]);
 
   // ── Helpers ───────────────────────────────────────────────────────────────
   const resetQuiz = () => {
     setQuizState("not_started");
     setQuestions([]);
+    setQuizToken("");
     setCurrentQuestionIndex(0);
     setSelectedOption(null);
+    setCurrentFeedback(null);
+    setCheckingAnswer(false);
     setScore(0);
     setWrongTopics([]);
     setQuizError("");
+    setSaveError("");
+    setSavingResult(false);
     setUserAnswers([]);
+    setSelectedAnswers([]);
     setQuizName("");
     setTranscriptData(null);
   };
@@ -156,10 +203,12 @@ const VideoStudy = () => {
   // ── Step 1: Load video ────────────────────────────────────────────────────
   const handleLoadVideo = () => {
     setInputError("");
-    const id = extractVideoId(urlInput);
+    const id = extractYoutubeVideoId(urlInput);
     if (!id) { setInputError("Please enter a valid YouTube URL"); return; }
+    const canonical = canonicalYoutubeUrl(id);
     setVideoId(id);
-    setVideoUrl(urlInput);
+    setVideoUrl(canonical);
+    setUrlInput(canonical);
     setStudyMode(null);
     setTranscriptStatus("default");
     setTranscriptError("");
@@ -172,16 +221,17 @@ const VideoStudy = () => {
     setStudyMode("full");
     setTranscriptStatus("loading");
     setTranscriptError("");
-    const wakeTimer = setTimeout(() => setIsWakingUp(true), 5000);
+    clearTimeout(wakeTimerRef.current);
+    wakeTimerRef.current = setTimeout(() => setIsWakingUp(true), 5000);
     try {
       const res = await api.post("/transcript", { url: videoUrl });
-      clearTimeout(wakeTimer);
+      clearTimeout(wakeTimerRef.current);
       setIsWakingUp(false);
       const text = res.data.transcript || "";
       setTranscriptData({ text, wordCount: text.trim().split(/\s+/).length });
       setTranscriptStatus("success");
     } catch (err) {
-      clearTimeout(wakeTimer);
+      clearTimeout(wakeTimerRef.current);
       setIsWakingUp(false);
       setTranscriptError(err.response?.data?.message || err.message || "Failed to fetch transcript");
       setTranscriptStatus("error");
@@ -200,36 +250,32 @@ const VideoStudy = () => {
       playerRef.current.pauseVideo();
     }
 
-    let startTime = sessionStartRef.current;
-    let endTime   = currentTimeRef.current;
-    
-    // If user seeks backward before the start time, swap them for a valid window
-    if (startTime > endTime) {
-      const temp = startTime;
-      startTime = endTime;
-      endTime = temp;
-    }
-    
-    if (endTime - startTime < 10) {
-      setQuizError("Watch at least 10 seconds of new content before taking the quiz.");
+    const startTime = Math.max(0, sessionStartRef.current);
+    const endTime   = Math.max(startTime, currentTimeRef.current);
+
+    if (watchedSecondsRef.current < 10 || endTime - startTime < 10) {
+      setQuizError("Watch at least 10 seconds continuously before taking the quiz.");
       return;
     }
+
     setTranscriptStatus("loading");
     setTranscriptError("");
     setQuizError("");
-    const wakeTimer = setTimeout(() => setIsWakingUp(true), 5000);
+    clearTimeout(wakeTimerRef.current);
+    wakeTimerRef.current = setTimeout(() => setIsWakingUp(true), 5000);
     try {
       const res = await api.post("/transcript", { url: videoUrl, startTime, endTime });
-      clearTimeout(wakeTimer);
+      clearTimeout(wakeTimerRef.current);
       setIsWakingUp(false);
       const text = res.data.transcript || "";
       setTranscriptData({ text, wordCount: text.trim().split(/\s+/).length });
       setTranscriptStatus("success");
-      // Reset session window so next quiz starts fresh from here
-      sessionStartRef.current = currentTimeRef.current;
+      sessionStartRef.current   = endTime;
+      lastTickTimeRef.current   = endTime;
+      watchedSecondsRef.current = 0;
       setWatchedSeconds(0);
     } catch (err) {
-      clearTimeout(wakeTimer);
+      clearTimeout(wakeTimerRef.current);
       setIsWakingUp(false);
       setTranscriptError(err.response?.data?.message || err.message || "Failed to fetch transcript");
       setTranscriptStatus("error");
@@ -238,18 +284,26 @@ const VideoStudy = () => {
 
   // ── Quiz generation ───────────────────────────────────────────────────────
   const handleGenerateQuiz = async () => {
-    if (!transcriptData) return;
+    if (!transcriptData?.text) return;
     setQuizState("generating");
     setQuizError("");
     try {
-      const res = await api.post("/quiz/generate", { transcript: transcriptData.text, difficulty });
-      if (res.data.success && res.data.questions?.length > 0) {
+      const res = await api.post("/quiz/generate", {
+        transcript: transcriptData.text.slice(0, MAX_QUIZ_TRANSCRIPT_CHARS),
+        difficulty,
+      });
+      if (res.data.success && res.data.questions?.length > 0 && res.data.quizToken) {
         setQuestions(res.data.questions);
+        setQuizToken(res.data.quizToken);
         setCurrentQuestionIndex(0);
         setSelectedOption(null);
+        setCurrentFeedback(null);
+        setCheckingAnswer(false);
         setScore(0);
         setWrongTopics([]);
         setUserAnswers([]);
+        setSelectedAnswers([]);
+        setSaveError("");
         setQuizState("active");
       } else {
         throw new Error("Invalid response from generator.");
@@ -261,43 +315,90 @@ const VideoStudy = () => {
   };
 
   // ── Quiz interaction ──────────────────────────────────────────────────────
-  const handleOptionSelect = (option) => {
-    if (selectedOption !== null) return;
-    setSelectedOption(option);
-    const currentQ = questions[currentQuestionIndex];
-    const isCorrect = option === currentQ.answer;
-    setUserAnswers(prev => [...prev, {
-      question: currentQ.question, options: currentQ.options,
-      answer: currentQ.answer, userAnswer: option,
-      isCorrect, explanation: currentQ.explanation, topic: currentQ.topic,
-    }]);
-    if (isCorrect) setScore(prev => prev + 1);
-    else if (currentQ.topic && !wrongTopics.includes(currentQ.topic))
-      setWrongTopics(prev => [...prev, currentQ.topic]);
+  const handleOptionSelect = async (option) => {
+    if (selectedOption !== null || checkingAnswer) return;
+    setCheckingAnswer(true);
+    setQuizError("");
+    try {
+      const res = await api.post("/quiz/check-answer", {
+        quizToken,
+        questionIndex: currentQuestionIndex,
+        selectedOption: option,
+      });
+      const { isCorrect, answer, explanation, topic } = res.data;
+      const currentQ = questions[currentQuestionIndex];
+      setSelectedOption(option);
+      setCurrentFeedback({ isCorrect, answer, explanation });
+      setSelectedAnswers((prev) => [...prev, option]);
+      setUserAnswers((prev) => [
+        ...prev,
+        {
+          question: currentQ.question,
+          options: currentQ.options,
+          answer,
+          userAnswer: option,
+          isCorrect,
+          explanation,
+          topic: topic || currentQ.topic,
+        },
+      ]);
+      if (isCorrect) {
+        setScore((prev) => prev + 1);
+      } else {
+        const wrongTopic = topic || currentQ.topic;
+        if (wrongTopic && !wrongTopics.includes(wrongTopic)) {
+          setWrongTopics((prev) => [...prev, wrongTopic]);
+        }
+      }
+    } catch (err) {
+      setQuizError(err.response?.data?.message || "Failed to check answer. Please try again.");
+    } finally {
+      setCheckingAnswer(false);
+    }
   };
 
-  const handleNextQuestion = () => {
+  const persistQuizResult = async (finalAnswers, completedFlag, watchedPos) => {
+    setSavingResult(true);
+    setSaveError("");
+    try {
+      const res = await api.post("/quiz/result", {
+        quizToken,
+        answers: finalAnswers,
+        videoId,
+        videoUrl,
+        quizName: quizName.trim() || `Video Quiz - ${videoId}`,
+        date: new Date(),
+        watchedTill: watchedPos,
+        isCompleted: completedFlag,
+      });
+      if (res.data?.result && typeof res.data.result.score === "number") {
+        setScore(res.data.result.score);
+      }
+    } catch (err) {
+      setSaveError(err.response?.data?.message || "Failed to save quiz result.");
+    } finally {
+      setSavingResult(false);
+    }
+  };
+
+  const handleNextQuestion = async () => {
     if (currentQuestionIndex < questions.length - 1) {
-      setCurrentQuestionIndex(prev => prev + 1);
+      setCurrentQuestionIndex((prev) => prev + 1);
       setSelectedOption(null);
+      setCurrentFeedback(null);
+      setQuizError("");
     } else {
       setQuizState("results");
-      
+
       let completed = true;
       if (studyMode === "partial" && playerRef.current && playerRef.current.getDuration) {
-         const duration = playerRef.current.getDuration() || 0;
-         if (duration > 0 && currentTimeRef.current < duration * 0.95) {
-            completed = false;
-         }
+        const duration = playerRef.current.getDuration() || 0;
+        if (duration > 0 && currentTimeRef.current < duration * 0.95) {
+          completed = false;
+        }
       }
 
-      api.post("/quiz/result", {
-        videoId, videoUrl,
-        quizName: quizName.trim() || `Video Quiz - ${videoId}`,
-        score, total: questions.length, wrongTopics, difficulty,
-        detailedResults: userAnswers, date: new Date(), watchedTill: currentTimeRef.current || 0,
-        isCompleted: completed
-      }).catch(console.error);
+      await persistQuizResult(selectedAnswers, completed, Math.max(0, currentTimeRef.current || 0));
     }
   };
 
@@ -392,7 +493,16 @@ const VideoStudy = () => {
           <p className="text-error font-bold uppercase tracking-widest text-sm mb-2">Transcript Failed</p>
           <p className="text-foreground/80 font-medium text-sm">{transcriptError}</p>
         </div>
-        <Button onClick={() => setTranscriptStatus(studyMode === "partial" ? "default" : "default")} className="w-full" variant="outline">
+        <Button
+          onClick={() => {
+            if (studyMode === "full") {
+              setStudyMode(null);
+            }
+            setTranscriptStatus("default");
+          }}
+          className="w-full"
+          variant="outline"
+        >
           Try Again
         </Button>
       </div>
@@ -506,31 +616,38 @@ const VideoStudy = () => {
           <div className="flex flex-col space-y-3 mb-6">
             {currentQ.options.map((opt, idx) => {
               const isSelected      = selectedOption === opt;
-              const isCorrectAnswer = opt === currentQ.answer;
+              const isCorrectAnswer = currentFeedback ? opt === currentFeedback.answer : false;
               let cls = "text-left px-4 py-3 rounded-lg border-2 text-sm font-medium transition-all ";
               if (selectedOption === null) cls += "border-border hover:border-primary/50 hover:bg-muted";
               else if (isCorrectAnswer)    cls += "border-green-500 bg-green-500/10 text-green-700 dark:text-green-400";
               else if (isSelected)         cls += "border-red-500 bg-red-500/10 text-red-700 dark:text-red-400";
               else                         cls += "border-border opacity-50";
               return (
-                <button key={idx} onClick={() => handleOptionSelect(opt)} disabled={selectedOption !== null} className={cls}>
+                <button
+                  key={idx}
+                  onClick={() => handleOptionSelect(opt)}
+                  disabled={selectedOption !== null || checkingAnswer}
+                  className={cls}
+                >
                   {opt}
                 </button>
               );
             })}
           </div>
 
-          {selectedOption !== null && (
+          {quizError && <p className="text-error text-sm font-medium mb-4">{quizError}</p>}
+
+          {selectedOption !== null && currentFeedback && (
             <div className="mt-auto flex flex-col space-y-4 animate-in fade-in slide-in-from-bottom-4">
-              <div className={`p-4 rounded-lg border-l-4 ${selectedOption === currentQ.answer
+              <div className={`p-4 rounded-lg border-l-4 ${currentFeedback.isCorrect
                 ? "bg-green-500/10 border-green-500 text-green-800 dark:text-green-300"
                 : "bg-red-500/10 border-red-500 text-red-800 dark:text-red-300"}`}>
                 <p className="font-bold text-sm uppercase tracking-wide mb-1">
-                  {selectedOption === currentQ.answer ? "Correct!" : "Incorrect"}
+                  {currentFeedback.isCorrect ? "Correct!" : "Incorrect"}
                 </p>
-                <p className="text-sm font-medium opacity-90">{currentQ.explanation}</p>
+                <p className="text-sm font-medium opacity-90">{currentFeedback.explanation}</p>
               </div>
-              <Button onClick={handleNextQuestion} className="w-full">
+              <Button onClick={handleNextQuestion} className="w-full" disabled={savingResult}>
                 {isLast ? "See Results" : "Next Question"}
               </Button>
             </div>
@@ -553,6 +670,19 @@ const VideoStudy = () => {
           </div>
           <h3 className="text-2xl font-extrabold mb-2 text-foreground">{message}</h3>
           <p className="text-foreground/60 font-bold uppercase tracking-widest text-sm mb-8">{percentage}% Correct</p>
+
+          {saveError && (
+            <div className="w-full mb-6 p-3 rounded-lg border border-error/30 bg-error/10 text-error text-sm font-semibold flex items-center justify-between gap-2">
+              <span>{saveError}</span>
+              <button
+                onClick={() => persistQuizResult(selectedAnswers, studyMode !== "partial", Math.max(0, currentTimeRef.current || 0))}
+                disabled={savingResult}
+                className="underline font-bold shrink-0"
+              >
+                Retry
+              </button>
+            </div>
+          )}
 
           {wrongTopics.length > 0 && (
             <div className="w-full mb-8">
@@ -617,12 +747,17 @@ const VideoStudy = () => {
               onClick={() => {
                 setQuizState("not_started");
                 setQuestions([]);
+                setQuizToken("");
                 setCurrentQuestionIndex(0);
                 setSelectedOption(null);
+                setCurrentFeedback(null);
+                setCheckingAnswer(false);
                 setScore(0);
                 setWrongTopics([]);
                 setQuizError("");
+                setSaveError("");
                 setUserAnswers([]);
+                setSelectedAnswers([]);
                 // Keep transcriptData so they can re-generate without re-fetching
                 setTranscriptStatus("success");
               }}

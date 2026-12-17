@@ -4,7 +4,10 @@ const quizResultSchema = new mongoose.Schema(
   {
     userId: {
       type: String,
-      default: null,
+      required: true,
+    },
+    quizSessionId: {
+      type: String,
     },
     videoId: {
       type: String,
@@ -32,10 +35,12 @@ const quizResultSchema = new mongoose.Schema(
     score: {
       type: Number,
       required: true,
+      min: 0,
     },
     total: {
       type: Number,
       required: true,
+      min: 0,
     },
     wrongTopics: {
       type: [String],
@@ -49,6 +54,7 @@ const quizResultSchema = new mongoose.Schema(
     watchedTill: {
       type: Number,
       default: 0,
+      min: 0,
     },
     isCompleted: {
       type: Boolean,
@@ -78,5 +84,6 @@ quizResultSchema.set('toObject', { virtuals: true });
 // Add indexes for per-user queries and createdAt descending
 quizResultSchema.index({ createdAt: -1 });
 quizResultSchema.index({ userId: 1, createdAt: -1 });
+quizResultSchema.index({ userId: 1, quizSessionId: 1 }, { unique: true, sparse: true });
 
 export const QuizResult = mongoose.model("QuizResult", quizResultSchema);

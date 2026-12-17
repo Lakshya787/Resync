@@ -1,28 +1,22 @@
 import { useSearchParams, useNavigate } from "react-router-dom";
 import Button from "../components/Button.jsx";
 import { ArrowLeft, ExternalLink, PlayCircle } from "lucide-react";
+import {
+  canonicalYoutubeUrl,
+  extractYoutubeVideoId,
+  YOUTUBE_VIDEO_ID_REGEX,
+} from "../utils/youtube.js";
 
 export default function VideoViewer() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  
-  const videoUrl = searchParams.get("url") || "";
-  let videoId = searchParams.get("v");
 
-  if (!videoId && videoUrl) {
-    try {
-      const urlObj = new URL(videoUrl);
-      if (urlObj.hostname.includes("youtube.com")) {
-        if (urlObj.pathname === "/watch") {
-          videoId = urlObj.searchParams.get("v");
-        } else if (urlObj.pathname.startsWith("/embed/")) {
-          videoId = urlObj.pathname.split("/")[2];
-        }
-      } else if (urlObj.hostname.includes("youtu.be")) {
-        videoId = urlObj.pathname.slice(1);
-      }
-    } catch { /* ignore invalid URL */ }
-  }
+  const rawVideoUrl = searchParams.get("url") || "";
+  const rawQueryId = searchParams.get("v") || "";
+  const videoId =
+    (YOUTUBE_VIDEO_ID_REGEX.test(rawQueryId.trim()) ? rawQueryId.trim() : null) ||
+    extractYoutubeVideoId(rawVideoUrl);
+  const safeExternalUrl = canonicalYoutubeUrl(videoId);
 
   return (
     <div className="p-4 md:p-8 max-w-6xl mx-auto h-full flex flex-col animate-fade-in">
@@ -44,8 +38,8 @@ export default function VideoViewer() {
           </div>
         </div>
         
-        {videoUrl && (
-          <a href={videoUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 text-primary hover:underline font-bold text-sm uppercase tracking-wider">
+        {safeExternalUrl && (
+          <a href={safeExternalUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 text-primary hover:underline font-bold text-sm uppercase tracking-wider">
             Open in YouTube <ExternalLink size={16} />
           </a>
         )}
