@@ -3,11 +3,12 @@ import { UserActiveStep } from "../models/userActiveStep.model.js";
 import { ProjectSubmission } from "../models/projectSubmission.model.js";
 import { Action } from "../models/action.model.js";
 import { User } from "../models/user.model.js";
+import { Goal } from "../models/goal.model.js";
 
 import { expRequired } from "../services/exp.service.js";
 import { generateNextAction } from "../services/action.service.js";
 
-import { createStep } from "./step.controller.js";
+import { createNextStepForUser } from "../services/step.service.js";
 
 export const getDashboard = async (req, res) => {
   try {
@@ -30,28 +31,35 @@ export const getDashboard = async (req, res) => {
 
     /* ACTIVE STEP */
 
-    let activeStep = await UserActiveStep
-      .findOne({
-        user: userId,
-        status: "active"
-      })
-      .populate("step");
-
+    let activeStep = activeGoal?.goal
+      ? await UserActiveStep
+          .findOne({
+            user: userId,
+            goal: activeGoal.goal._id,
+            status: "active"
+          })
+          .populate("step")
+      : null;
 
     /* CREATE STEP IF NONE */
 
-    if (!activeStep && activeGoal) {
-
-      await createStep(req, res);
+    if (!activeStep && activeGoal?.goal) {
+      try {
+        await createNextStepForUser(userId);
+      } catch (stepErr) {
+        console.error("Auto-create step in dashboard failed:", stepErr);
+      }
 
       activeStep = await UserActiveStep
         .findOne({
           user: userId,
+          goal: activeGoal.goal._id,
           status: "active"
         })
         .populate("step");
-
     }
+
+    const totalGoals = await Goal.countDocuments({ createdBy: userId });
 
 
     /* CURRENT ACTION */
@@ -104,7 +112,8 @@ export const getDashboard = async (req, res) => {
 
         activeGoal: activeGoal?.goal?.name || null,
         pacePreference: activeGoal?.pacePreference || null,
-        totalGoals: await import("../models/goal.model.js").then(m => m.Goal.countDocuments({ createdBy: userId })),
+        totalGoals,
+        hasCompletedOnboarding: Boolean(user.hasCompletedOnboarding) || totalGoals > 0,
 
         activeStep: activeStep
           ? {

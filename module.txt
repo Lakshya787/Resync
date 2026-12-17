@@ -1,0 +1,230 @@
+Resync Project Module Breakdown
+===============================
+
+Directory Tree Summary (excluding node_modules, .git, dist)
+-----------------------------------------------------------
+- / (Root config, documentation, context notes, scratch/test scripts)
+- /.vscode (Editor workspace settings)
+- /backend (Node.js + Express + MongoDB API server and Python transcript scripts)
+  - /backend/src/controllers
+  - /backend/src/db
+  - /backend/src/middlewares
+  - /backend/src/models
+  - /backend/src/prompts
+  - /backend/src/python
+  - /backend/src/routes
+  - /backend/src/services
+  - /backend/src/utils
+- /frontend (React + Vite + Tailwind CSS client)
+  - /frontend/public
+  - /frontend/src/assets
+  - /frontend/src/components
+  - /frontend/src/layouts
+  - /frontend/src/pages
+- /desktop (Electron desktop wrapper)
+  - /desktop/assets
+
+
+Modules
+=======
+
+1. Core Platform & Server Bootstrap
+-----------------------------------
+Purpose: Application entrypoints, Express app setup, database connection, HTTP utilities, and deployment/build configs.
+- Backend:
+  - backend/package.json
+  - backend/package-lock.json
+  - backend/README.md
+  - backend/requirements.txt
+  - backend/.gitignore
+  - backend/src/index.js
+  - backend/src/app.js
+  - backend/src/constants.js
+  - backend/src/db/index.js
+  - backend/src/middlewares/multer.middleware.js
+  - backend/src/utils/ApiError.js
+  - backend/src/utils/ApiResponse.js
+  - backend/src/utils/AsyncHandler.js
+- Frontend:
+  - frontend/package.json
+  - frontend/package-lock.json
+  - frontend/README.md
+  - frontend/.gitignore
+  - frontend/eslint.config.js
+  - frontend/index.html
+  - frontend/vite.config.js
+  - frontend/vercel.json
+  - frontend/src/main.jsx
+  - frontend/src/App.jsx
+  - frontend/src/App.css
+  - frontend/src/index.css
+  - frontend/src/Api.js
+
+2. Authentication, Session Security & Account Management
+--------------------------------------------------------
+Purpose: Signup, login, logout, email verification, resend verification, forgot/reset password, user profile & password settings, cookie/JWT management, CSRF protection, rate limiting, and route guards.
+- Backend:
+  - backend/src/models/user.model.js
+  - backend/src/controllers/auth.controller.js
+  - backend/src/controllers/user.controller.js
+  - backend/src/routes/auth.route.js
+  - backend/src/routes/user.route.js
+  - backend/src/middlewares/auth.middleware.js
+  - backend/src/middlewares/csrf.middleware.js
+  - backend/src/middlewares/rateLimit.middleware.js
+  - backend/src/services/email.service.js
+  - backend/src/utils/generateTokenAndSetCookie.js
+- Frontend:
+  - frontend/src/layouts/PublicLayout.jsx
+  - frontend/src/layouts/DashboardLayout.jsx
+  - frontend/src/pages/Login.jsx
+  - frontend/src/pages/Register.jsx
+  - frontend/src/pages/VerifyEmail.jsx
+  - frontend/src/pages/ForgotPassword.jsx
+  - frontend/src/pages/ResetPassword.jsx
+  - frontend/src/pages/Settings.jsx
+
+3. Goals & Onboarding
+---------------------
+Purpose: Goal creation, goal selection, pausing/deleting goals, and initial user onboarding flow.
+- Backend:
+  - backend/src/models/goal.model.js
+  - backend/src/models/userGoal.model.js
+  - backend/src/controllers/goal.controller.js
+  - backend/src/routes/goal.route.js
+  - backend/src/services/goal.service.js
+- Frontend:
+  - frontend/src/pages/Onboarding.jsx
+  - frontend/src/pages/Goal.jsx
+
+4. Learning Steps & Roadmaps
+----------------------------
+Purpose: Step generation, active step tracking, step completion, and dynamic/expected roadmap visualization.
+- Backend:
+  - backend/src/models/learningStep.model.js
+  - backend/src/models/userActiveStep.model.js
+  - backend/src/controllers/step.controller.js
+  - backend/src/routes/step.route.js
+  - backend/src/services/step.service.js
+  - backend/src/prompts/steps.js
+- Frontend:
+  - frontend/src/pages/Step.jsx
+  - frontend/src/pages/Roadmap.jsx
+
+5. Daily Actions & Calendar
+---------------------------
+Purpose: Action generation, timer sessions (start/stop), action completion, and calendar/history tracking.
+- Backend:
+  - backend/src/models/action.model.js
+  - backend/src/controllers/action.controller.js
+  - backend/src/routes/action.route.js
+  - backend/src/services/action.service.js
+  - backend/src/prompts/actions.js
+- Frontend:
+  - frontend/src/pages/Action.jsx
+  - frontend/src/pages/ActionCalendar.jsx
+  - frontend/src/components/ActionTooltip.jsx
+  - frontend/src/components/CalendarDay.jsx
+
+6. Projects & Submissions
+-------------------------
+Purpose: Project step submissions and submission history.
+- Backend:
+  - backend/src/models/projectSubmission.model.js
+  - backend/src/controllers/project.controller.js
+  - backend/src/routes/project.route.js
+  - backend/src/services/project.service.js
+- Frontend:
+  - frontend/src/pages/Project.jsx
+
+7. Dashboard, Gamification & Skills
+-----------------------------------
+Purpose: Aggregated user dashboard, EXP/level progression, streaks, and skill tracking.
+- Backend:
+  - backend/src/models/skill.model.js
+  - backend/src/models/userSkill.model.js
+  - backend/src/controllers/dashboard.controller.js
+  - backend/src/routes/dashboard.route.js
+  - backend/src/services/exp.service.js
+- Frontend:
+  - frontend/src/pages/Dashboard.jsx
+  - frontend/src/components/UserStatus.jsx
+  - frontend/src/components/StreakFire.jsx
+  - frontend/src/components/MascotWidget.jsx
+
+8. AI Engine & Gemini Proxy
+---------------------------
+Purpose: Gemini LLM client, AI result logging, and proxy routes to the external Python AI roadmap service.
+- Backend:
+  - backend/src/models/aiResultLog.model.js
+  - backend/src/controllers/ai.controller.js
+  - backend/src/routes/ai.route.js
+  - backend/src/services/gemini.service.js
+
+9. Video Transcripts & Quizzes
+------------------------------
+Purpose: YouTube transcript extraction (full & watched-window via Python), AI quiz generation, quiz results, weakness analysis, and watch/quiz history.
+- Backend:
+  - backend/src/models/QuizResult.js
+  - backend/src/controllers/quizController.js
+  - backend/src/controllers/transcriptController.js
+  - backend/src/routes/quizRoutes.js
+  - backend/src/routes/transcriptRoutes.js
+  - backend/src/prompts/quizPrompts.js
+  - backend/src/python/transcriptDynamic.py
+  - backend/src/python/transcriptSource.py
+- Frontend:
+  - frontend/src/pages/VideoStudy.jsx
+  - frontend/src/pages/QuizHistory.jsx
+  - frontend/src/pages/VideoViewer.jsx
+
+10. Public Pages & Shared UI Kit / Assets
+-----------------------------------------
+Purpose: Landing/about pages, reusable UI primitives, navigation chrome, and static/Lottie media assets.
+- Pages:
+  - frontend/src/pages/Start.jsx
+  - frontend/src/pages/About.jsx
+- Navigation & Layout Components:
+  - frontend/src/components/Navbar.jsx
+  - frontend/src/components/Sidebar.jsx
+  - frontend/src/components/Footer.jsx
+  - frontend/src/components/ResyncLogo.jsx
+- Reusable UI Primitives:
+  - frontend/src/components/Button.jsx
+  - frontend/src/components/Card.jsx
+  - frontend/src/components/Input.jsx
+- Assets:
+  - frontend/public/Icon.png
+  - frontend/public/lakshya.jpeg
+  - frontend/public/vite.svg
+  - frontend/src/assets/fire.lottie
+  - frontend/src/assets/HappyM.lottie
+  - frontend/src/assets/react.svg
+  - frontend/src/assets/TalkingM.lottie
+
+11. Desktop Application (Electron)
+----------------------------------
+Purpose: Electron desktop shell loading the hosted web app with custom frameless window controls.
+- desktop/.gitignore
+- desktop/package.json
+- desktop/package-lock.json
+- desktop/main.js
+- desktop/preload.js
+- desktop/assets/icon.ico
+- desktop/assets/Icon.png
+
+12. Workspace Meta, Notes & Ad-hoc Test Scripts
+-----------------------------------------------
+Purpose: Repository config, documentation/planning notes, and standalone root test scripts.
+- .gitignore
+- .vscode/settings.json
+- package-lock.json
+- README.md
+- context.txt
+- future.txt
+- information.txt
+- resource.txt
+- scratch_test.js
+- test_api.js
+- test_cookie_requests.py
+- test_yta.py

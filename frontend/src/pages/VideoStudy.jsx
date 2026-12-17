@@ -21,7 +21,7 @@ const extractVideoId = (url) => {
       if (u.pathname.startsWith("/shorts/")) return u.pathname.split("/")[2];
     }
     if (u.hostname.includes("youtu.be")) return u.pathname.slice(1).split("?")[0];
-  } catch {}
+  } catch { /* ignore invalid URL */ }
   return null;
 };
 
@@ -95,7 +95,7 @@ const VideoStudy = () => {
     if (playerRef.current?.destroy) {
       try {
         playerRef.current.destroy();
-      } catch (e) {}
+      } catch { /* ignore player destroy error */ }
       playerRef.current = null;
     }
     setWatchedSeconds(0);
@@ -137,7 +137,7 @@ const VideoStudy = () => {
     }
 
     return () => clearInterval(intervalRef.current);
-  }, [videoId, studyMode]);
+  }, [videoId, studyMode, startAt]);
 
   // ── Helpers ───────────────────────────────────────────────────────────────
   const resetQuiz = () => {

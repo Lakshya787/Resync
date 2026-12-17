@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { getAllowedOrigins } from "../utils/origins.js";
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 const CSRF_EXEMPT_PATHS = new Set([
@@ -10,13 +11,9 @@ const CSRF_EXEMPT_PATHS = new Set([
   "/api/v1/auth/reset-password"
 ]);
 
-const DEFAULT_ALLOWED_ORIGINS = [
-  "http://localhost:5173",
-  "https://resync-liard.vercel.app"
-];
-
-export const csrfProtection = (allowedOrigins = DEFAULT_ALLOWED_ORIGINS) => {
+export const csrfProtection = (allowedOrigins) => {
   return (req, res, next) => {
+    const resolvedOrigins = allowedOrigins || getAllowedOrigins();
     if (SAFE_METHODS.has(req.method)) {
       return next();
     }
@@ -34,7 +31,7 @@ export const csrfProtection = (allowedOrigins = DEFAULT_ALLOWED_ORIGINS) => {
     const referer = req.get("referer");
     const host = req.get("host");
     const sameHostOrigins = host ? [`http://${host}`, `https://${host}`] : [];
-    const validOrigins = new Set([...allowedOrigins, ...sameHostOrigins]);
+    const validOrigins = new Set([...resolvedOrigins, ...sameHostOrigins]);
 
     if (origin) {
       if (!validOrigins.has(origin)) {

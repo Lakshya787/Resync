@@ -44,6 +44,11 @@ const userSchema = new mongoose.Schema(
     default: false
   },
 
+  hasCompletedOnboarding: {
+    type: Boolean,
+    default: false
+  },
+
   tokenVersion: {
     type: Number,
     default: 0

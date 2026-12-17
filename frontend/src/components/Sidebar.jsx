@@ -1,16 +1,14 @@
 import { NavLink, Link } from "react-router-dom";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { LayoutDashboard, Target, ListChecks, CheckSquare, Folder, Calendar, Map, Settings, Menu, Video, Trophy, Moon, Sun, LogOut } from "lucide-react";
 import api, { clearCsrfToken } from "../Api.js";
 
 export default function Sidebar() {
 
   const [expanded, setExpanded] = useState(true);
-  const [isDark, setIsDark] = useState(false);
-
-  useEffect(() => {
-    setIsDark(document.documentElement.classList.contains("dark"));
-  }, []);
+  const [isDark, setIsDark] = useState(() =>
+    document.documentElement.classList.contains("dark")
+  );
 
   const toggleTheme = () => {
     const root = document.documentElement;

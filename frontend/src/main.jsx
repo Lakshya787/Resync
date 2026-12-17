@@ -1,4 +1,4 @@
-import { StrictMode } from "react";
+import { StrictMode, Suspense, lazy } from "react";
 import { createRoot } from "react-dom/client";
 import "./index.css";
 
@@ -9,29 +9,30 @@ import {
   Route,
 } from "react-router-dom";
 
-import Login from "./pages/Login.jsx";
-import Register from "./pages/Register.jsx";
-import Start from "./pages/Start.jsx";
-import About from "./pages/About.jsx";
-
-import Dashboard from "./pages/Dashboard.jsx";
-import Step from "./pages/Step.jsx";
-import Project from "./pages/Project.jsx";
-import Goal from "./pages/Goal.jsx";
-import Action from "./pages/Action.jsx";
-import ActionCalendar from "./pages/ActionCalendar.jsx";
-import Roadmap from "./pages/Roadmap.jsx";
-import Settings from "./pages/Settings.jsx";
-import VerifyEmailPage from "./pages/VerifyEmail.jsx";
-import ForgotPassword from "./pages/ForgotPassword.jsx";
-import ResetPassword from "./pages/ResetPassword.jsx";
-import VideoStudy from "./pages/VideoStudy.jsx";
-import QuizHistory from "./pages/QuizHistory.jsx";
-import VideoViewer from "./pages/VideoViewer.jsx";
-import Onboarding from "./pages/Onboarding.jsx";
-
 import DashboardLayout from "./layouts/DashboardLayout.jsx";
 import PublicLayout from "./layouts/PublicLayout.jsx";
+
+const Login = lazy(() => import("./pages/Login.jsx"));
+const Register = lazy(() => import("./pages/Register.jsx"));
+const Start = lazy(() => import("./pages/Start.jsx"));
+const About = lazy(() => import("./pages/About.jsx"));
+
+const Dashboard = lazy(() => import("./pages/Dashboard.jsx"));
+const Step = lazy(() => import("./pages/Step.jsx"));
+const Project = lazy(() => import("./pages/Project.jsx"));
+const Goal = lazy(() => import("./pages/Goal.jsx"));
+const Action = lazy(() => import("./pages/Action.jsx"));
+const ActionCalendar = lazy(() => import("./pages/ActionCalendar.jsx"));
+const Roadmap = lazy(() => import("./pages/Roadmap.jsx"));
+const Settings = lazy(() => import("./pages/Settings.jsx"));
+const VerifyEmailPage = lazy(() => import("./pages/VerifyEmail.jsx"));
+const ForgotPassword = lazy(() => import("./pages/ForgotPassword.jsx"));
+const ResetPassword = lazy(() => import("./pages/ResetPassword.jsx"));
+const VideoStudy = lazy(() => import("./pages/VideoStudy.jsx"));
+const QuizHistory = lazy(() => import("./pages/QuizHistory.jsx"));
+const VideoViewer = lazy(() => import("./pages/VideoViewer.jsx"));
+const Onboarding = lazy(() => import("./pages/Onboarding.jsx"));
+const NotFound = lazy(() => import("./pages/NotFound.jsx"));
 
 const router = createBrowserRouter(
   createRoutesFromElements(
@@ -65,13 +66,23 @@ const router = createBrowserRouter(
         <Route path="/quiz-history" element={<QuizHistory />} />
         <Route path="/viewer" element={<VideoViewer />} />
       </Route>
+
+      <Route path="*" element={<NotFound />} />
     </>
 
   )
 );
 
+const pageFallback = (
+  <div className="min-h-screen flex items-center justify-center bg-background text-foreground font-bold uppercase tracking-widest text-sm">
+    Loading…
+  </div>
+);
+
 createRoot(document.getElementById("root")).render(
   <StrictMode>
-    <RouterProvider router={router} />
+    <Suspense fallback={pageFallback}>
+      <RouterProvider router={router} />
+    </Suspense>
   </StrictMode>
 );

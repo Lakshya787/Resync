@@ -21,7 +21,7 @@ export default function VideoViewer() {
       } else if (urlObj.hostname.includes("youtu.be")) {
         videoId = urlObj.pathname.slice(1);
       }
-    } catch (err) {}
+    } catch { /* ignore invalid URL */ }
   }
 
   return (

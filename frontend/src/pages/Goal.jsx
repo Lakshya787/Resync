@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import api from "../Api";
 import Card from "../components/Card";
 import Button from "../components/Button";
@@ -17,6 +17,7 @@ export default function Goal() {
   const [pace, setPace]             = useState("medium");
  
   const [goalPaces, setGoalPaces]   = useState({});
+  const actionLockRef               = useRef(false);
  
   const fetchData = useCallback(async () => {
     setError(null);
@@ -39,6 +40,7 @@ export default function Goal() {
   }, [fetchData]);
  
   const createGoal = async () => {
+    if (actionLockRef.current) return;
     setError(null);
     if (!name.trim()) {
       setError("Goal name is required.");
@@ -48,7 +50,8 @@ export default function Goal() {
       setError("Please select a valid category.");
       return;
     }
- 
+
+    actionLockRef.current = true;
     try {
       setActionLoading(true);
       await api.post("/goal/create", {
@@ -57,23 +60,26 @@ export default function Goal() {
         description,
         pacePreference: pace,
       });
- 
+
       setName("");
       setCategory("");
       setDescription("");
       setPace("medium");
- 
+
       await fetchData();
     } catch (err) {
       setError(err.response?.data?.message || "Failed to create goal");
     } finally {
+      actionLockRef.current = false;
       setActionLoading(false);
     }
   };
- 
+
   const activateGoal = async (goalId) => {
+    if (actionLockRef.current) return;
     setError(null);
     const selectedPace = goalPaces[goalId] || "medium";
+    actionLockRef.current = true;
     try {
       setActionLoading(true);
       await api.post("/goal/select", { goalId, pacePreference: selectedPace });
@@ -81,12 +87,15 @@ export default function Goal() {
     } catch (err) {
       setError(err.response?.data?.message || "Failed to activate goal");
     } finally {
+      actionLockRef.current = false;
       setActionLoading(false);
     }
   };
- 
+
   const pauseGoal = async () => {
+    if (actionLockRef.current) return;
     setError(null);
+    actionLockRef.current = true;
     try {
       setActionLoading(true);
       await api.patch("/goal/pause");
@@ -94,13 +103,16 @@ export default function Goal() {
     } catch (err) {
       setError(err.response?.data?.message || "Failed to pause goal");
     } finally {
+      actionLockRef.current = false;
       setActionLoading(false);
     }
   };
- 
+
   const deleteGoal = async (goalId) => {
+    if (actionLockRef.current) return;
     if (!window.confirm("Are you sure you want to delete this goal?")) return;
     setError(null);
+    actionLockRef.current = true;
     try {
       setActionLoading(true);
       await api.delete(`/goal/${goalId}`);
@@ -108,6 +120,7 @@ export default function Goal() {
     } catch (err) {
       setError(err.response?.data?.message || "Failed to delete goal");
     } finally {
+      actionLockRef.current = false;
       setActionLoading(false);
     }
   };
@@ -129,7 +142,7 @@ export default function Goal() {
       <Card bgColor="bg-background">
         <h2 className="text-xl font-extrabold mb-4 uppercase tracking-tight text-primary">Active Goal</h2>
  
-        {activeGoal ? (
+        {activeGoal?.goal ? (
           <>
             <h3 className="text-3xl font-extrabold mb-2">{activeGoal.goal.name}</h3>
             <p className="text-sm font-bold text-foreground/60 uppercase tracking-widest mb-6">

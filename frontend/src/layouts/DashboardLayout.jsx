@@ -30,9 +30,12 @@ export default function DashboardLayout() {
           const dashData = res.data.data;
           setDashboard(dashData);
 
-          if (dashData.totalGoals === 0 && location.pathname !== "/onboarding") {
+          const isOnboarded =
+            Boolean(dashData.hasCompletedOnboarding) || dashData.totalGoals > 0;
+
+          if (!isOnboarded && location.pathname !== "/onboarding") {
             navigate("/onboarding", { replace: true });
-          } else if (dashData.totalGoals > 0 && location.pathname === "/onboarding") {
+          } else if (isOnboarded && location.pathname === "/onboarding") {
             navigate("/home", { replace: true });
           }
         }

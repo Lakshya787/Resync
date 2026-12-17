@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { DotLottieReact } from '@lottiefiles/dotlottie-react';
 import api from "../Api";
@@ -20,18 +20,21 @@ export default function Onboarding() {
   const [goalName, setGoalName] = useState("");
   const [description, setDescription] = useState("");
   const [pace, setPace] = useState("medium");
+  const submittingRef = useRef(false);
 
   const handleNext = () => setStep((s) => s + 1);
   const handlePrev = () => setStep((s) => s - 1);
 
   const submitOnboarding = async () => {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     setError(null);
     setLoading(true);
 
     try {
       // 1. Update user profile with education
       if (education.trim()) {
-        await api.patch("/user/update-profile", { education });
+        await api.patch("/user/update-profile", { education: education.trim() });
       }
 
       // 2. Create their first goal
@@ -48,6 +51,8 @@ export default function Onboarding() {
       console.error(err);
       setError(err.response?.data?.message || "Something went wrong during onboarding.");
       setLoading(false);
+    } finally {
+      submittingRef.current = false;
     }
   };
 
@@ -163,6 +168,7 @@ export default function Onboarding() {
             <Input
               placeholder="Your current status..."
               value={education}
+              maxLength={100}
               onChange={(e) => setEducation(e.target.value)}
             />
 

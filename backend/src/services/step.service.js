@@ -1,0 +1,188 @@
+import { UserActiveStep } from "../models/userActiveStep.model.js";
+import { UserGoal } from "../models/userGoal.model.js";
+import { LearningStep } from "../models/learningStep.model.js";
+import { Action } from "../models/action.model.js";
+import { generateAI, parseGeminiJSON } from "./gemini.service.js";
+import { generateFirstAction } from "./action.service.js";
+import { ApiError } from "../utils/ApiError.js";
+
+const VALID_STEP_TYPES = ["learn", "project", "revision", "specialization"];
+
+export const createNextStepForUser = async (userId) => {
+  const activeGoal = await UserGoal
+    .findOne({
+      user: userId,
+      status: "active",
+    })
+    .populate("goal");
+
+  if (!activeGoal || !activeGoal.goal) {
+    throw new ApiError(400, "No active goal");
+  }
+
+  const existing = await UserActiveStep.findOne({
+    user: userId,
+    goal: activeGoal.goal._id,
+    status: "active",
+  });
+
+  if (existing) {
+    throw new ApiError(400, "Complete current step first");
+  }
+
+  const completedSteps = await UserActiveStep
+    .find({
+      user: userId,
+      goal: activeGoal.goal._id,
+      status: "completed",
+    })
+    .populate("step");
+
+  const stepHistory = completedSteps
+    .filter((s) => s.step)
+    .map((s) => ({
+      title: s.step.title,
+      type: s.step.type,
+    }));
+
+  let previousActions = [];
+  if (completedSteps.length > 0) {
+    const lastStep = completedSteps[completedSteps.length - 1];
+    const actions = await Action
+      .find({ userActiveStep: lastStep._id })
+      .sort({ sequence: 1 });
+    previousActions = actions.map((a) => a.title);
+  }
+
+  const nextStepPrompt = `
+You are an expert curriculum designer building structured learning roadmaps.
+
+Your task is to generate the NEXT learning step for a user.
+
+GOAL
+${activeGoal.goal.name}
+
+COMPLETED STEPS
+${JSON.stringify(stepHistory)}
+
+PREVIOUS STEP ACTIONS
+${JSON.stringify(previousActions)}
+
+STEP GENERATION RULES
+
+1. Generate ONLY ONE new step.
+2. The step must logically follow the completed steps.
+3. Do NOT repeat or duplicate topics already covered.
+4. The step must move the learner closer to achieving the goal.
+5. The step must be large enough to contain multiple actions.
+6. The step should represent a meaningful milestone in the roadmap.
+
+STEP TYPES
+
+learn → learning concepts or theory  
+project → building something practical  
+revision → reviewing or strengthening knowledge  
+specialization → deeper advanced topic
+
+QUALITY GUIDELINES
+
+- Title must be specific and clear.
+- Description must explain:
+  • what the learner will learn
+  • why the step is important
+  • how it helps reach the goal
+- Avoid vague steps like "learn more" or "practice".
+
+TIME GUIDELINES
+
+- timeInHours should be realistic.
+- Typically between 4 and 25 hours.
+
+OUTPUT RULES
+
+- Return ONLY valid JSON
+- No explanations
+- No markdown
+- No extra text
+
+FORMAT
+{
+"title":"",
+"description":"",
+"type":"learn | project | revision | specialization",
+"timeInHours":number
+}
+`;
+
+  const aiRaw = await generateAI(nextStepPrompt);
+
+  let parsed;
+  try {
+    parsed = parseGeminiJSON(aiRaw);
+  } catch {
+    throw new ApiError(500, "AI returned invalid JSON");
+  }
+
+  const { title, description, type, timeInHours } = parsed || {};
+  const parsedHours = Number(timeInHours);
+
+  if (
+    typeof title !== "string" ||
+    !title.trim() ||
+    typeof description !== "string" ||
+    !description.trim() ||
+    !VALID_STEP_TYPES.includes(type) ||
+    !Number.isFinite(parsedHours) ||
+    parsedHours <= 0
+  ) {
+    throw new ApiError(500, "AI response incomplete");
+  }
+
+  const sequence = completedSteps.length + 1;
+  const estimatedDays = Math.max(1, Math.ceil(parsedHours / 2));
+
+  const learningStep = await LearningStep.create({
+    goal: activeGoal.goal._id,
+    title: title.trim(),
+    description: description.trim(),
+    type,
+    estimatedDays,
+    sequence,
+  });
+
+  const deadline = new Date();
+  deadline.setDate(deadline.getDate() + estimatedDays);
+
+  let userActiveStep;
+  try {
+    userActiveStep = await UserActiveStep.create({
+      user: userId,
+      goal: activeGoal.goal._id,
+      step: learningStep._id,
+      deadline,
+      status: "active",
+    });
+
+    if (type !== "project") {
+      await generateFirstAction(
+        userActiveStep._id,
+        learningStep,
+        activeGoal.pacePreference
+      );
+    }
+  } catch (err) {
+    if (userActiveStep?._id) {
+      await UserActiveStep.deleteOne({ _id: userActiveStep._id }).catch(() => {});
+    }
+    await LearningStep.deleteOne({ _id: learningStep._id }).catch(() => {});
+    throw err;
+  }
+
+  return {
+    stepId: learningStep._id,
+    title: learningStep.title,
+    description: learningStep.description,
+    type: learningStep.type,
+    userActiveStep,
+  };
+};

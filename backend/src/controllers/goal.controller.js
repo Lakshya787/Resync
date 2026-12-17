@@ -1,11 +1,18 @@
+import mongoose from "mongoose";
 import { Goal } from "../models/goal.model.js";
 import { UserGoal } from "../models/userGoal.model.js";
 import { UserActiveStep } from "../models/userActiveStep.model.js";
-import { generateAI } from "../services/gemini.service.js";
+import { generateAI, parseGeminiJSON } from "../services/gemini.service.js";
 import { generateFirstAction } from "../services/action.service.js";
 import { LearningStep } from "../models/learningStep.model.js";
-import {User} from "../models/user.model.js"
-// Later: import step generation service
+import { Action } from "../models/action.model.js";
+import { ProjectSubmission } from "../models/projectSubmission.model.js";
+import { User } from "../models/user.model.js";
+
+const VALID_CATEGORIES = ["skill", "exam", "career"];
+const VALID_PACES = ["slow", "medium", "fast"];
+const VALID_STEP_TYPES = ["learn", "project", "revision", "specialization"];
+const creatingGoalUsers = new Set();
 
 // 1️⃣ Get All Available Goals
 
@@ -42,7 +49,7 @@ export const getActiveGoal = async (req, res) => {
       status: "active"
     }).populate("goal");
 
-    if (!activeGoal) {
+    if (!activeGoal || !activeGoal.goal) {
       return res.status(200).json({
         success: true,
         message: "No active goal",
@@ -78,7 +85,21 @@ export const selectGoal = async (req, res) => {
       });
     }
 
-    // Ensure goal belongs to user
+    if (!mongoose.Types.ObjectId.isValid(goalId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid goal ID"
+      });
+    }
+
+    if (!VALID_PACES.includes(pacePreference)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid pace preference"
+      });
+    }
+
+    // Ensure goal belongs to user before mutating anything
     const goalExists = await Goal.findOne({
       _id: goalId,
       createdBy: userId
@@ -91,11 +112,16 @@ export const selectGoal = async (req, res) => {
       });
     }
 
-    // 1️⃣ Pause currently active goal + its active step
+    // Track previous active state for rollback if activation fails
     const currentActiveGoal = await UserGoal.findOne({
       user: userId,
       status: "active"
     });
+    const activeStepsToPause = await UserActiveStep.find({
+      user: userId,
+      status: "active"
+    }).select("_id");
+    const pausedStepIds = activeStepsToPause.map((s) => s._id);
 
     if (currentActiveGoal) {
       currentActiveGoal.status = "paused";
@@ -105,38 +131,65 @@ export const selectGoal = async (req, res) => {
         { user: userId, status: "active" },
         { status: "paused" }
       );
+
+      if (pausedStepIds.length > 0) {
+        await Action.updateMany(
+          { user: userId, userActiveStep: { $in: pausedStepIds }, status: "in-progress" },
+          { status: "pending" }
+        );
+      }
     }
 
-    // 2️⃣ Activate selected goal
-    let userGoal = await UserGoal.findOne({
-      user: userId,
-      goal: goalId
-    });
+    // Activate selected goal (rollback previous active goal/steps if this fails)
+    let userGoal;
+    try {
+      userGoal = await UserGoal.findOne({
+        user: userId,
+        goal: goalId
+      });
 
-    if (userGoal) {
-      userGoal.status = "active";
-      userGoal.pacePreference = pacePreference;
-      await userGoal.save();
-    } else {
-      userGoal = await UserGoal.create({
+      if (userGoal) {
+        userGoal.status = "active";
+        userGoal.pacePreference = pacePreference;
+        await userGoal.save();
+      } else {
+        userGoal = await UserGoal.create({
+          user: userId,
+          goal: goalId,
+          pacePreference,
+          status: "active"
+        });
+      }
+
+      // Resume paused step if exists
+      const pausedStep = await UserActiveStep.findOne({
         user: userId,
         goal: goalId,
-        pacePreference,
-        status: "active"
-      });
-    }
+        status: "paused"
+      }).sort({ updatedAt: -1 });
 
-    // 3️⃣ Resume paused step if exists
-    const pausedStep = await UserActiveStep.findOne({
-  user: userId,
-  goal: goalId,
-  status: "paused"
-}).sort({ updatedAt: -1 });
-
-
-    if (pausedStep) {
-      pausedStep.status = "active";
-      await pausedStep.save();
+      if (pausedStep) {
+        pausedStep.status = "active";
+        await pausedStep.save();
+      }
+    } catch (activationErr) {
+      if (currentActiveGoal) {
+        currentActiveGoal.status = "active";
+        await currentActiveGoal.save().catch(() => {});
+        if (pausedStepIds.length > 0) {
+          await UserActiveStep.updateMany(
+            { _id: { $in: pausedStepIds } },
+            { status: "active" }
+          ).catch(() => {});
+        }
+      }
+      if (activationErr?.code === 11000) {
+        return res.status(409).json({
+          success: false,
+          message: "Another goal activation is already in progress"
+        });
+      }
+      throw activationErr;
     }
 
     return res.status(200).json({
@@ -174,12 +227,23 @@ export const pauseGoal = async (req, res) => {
     activeGoal.status = "paused";
     await activeGoal.save();
 
-    // Optional: deactivate active step as well
-await UserActiveStep.updateMany(
-  { user: userId, status: "active" },
-  { status: "paused" }
-);
+    const activeSteps = await UserActiveStep.find({
+      user: userId,
+      status: "active"
+    }).select("_id");
+    const activeStepIds = activeSteps.map((s) => s._id);
 
+    await UserActiveStep.updateMany(
+      { user: userId, status: "active" },
+      { status: "paused" }
+    );
+
+    if (activeStepIds.length > 0) {
+      await Action.updateMany(
+        { user: userId, userActiveStep: { $in: activeStepIds }, status: "in-progress" },
+        { status: "pending" }
+      );
+    }
 
     return res.status(200).json({
       success: true,
@@ -196,21 +260,76 @@ await UserActiveStep.updateMany(
 };
 // 5️⃣ Create Goal (User can define up to 2 goals)
 export const createGoal = async (req, res) => {
-  try {
+  const userId = req.user._id;
+  const userKey = userId.toString();
 
-    const userId = req.user._id;
-        const user = await User.findById(userId).select("education");
-  const userEducation = user?.education || "General learner";
+  if (creatingGoalUsers.has(userKey)) {
+    return res.status(409).json({
+      success: false,
+      message: "Goal creation is already in progress"
+    });
+  }
+
+  creatingGoalUsers.add(userKey);
+
+  try {
     const { name, category, description, pacePreference } = req.body;
 
-    if (!name || !category || !pacePreference) {
+    if (
+      typeof name !== "string" ||
+      !name.trim() ||
+      typeof category !== "string" ||
+      typeof pacePreference !== "string"
+    ) {
       return res.status(400).json({
         success: false,
         message: "Name, category and pacePreference required"
       });
     }
 
-    /* limit goals */
+    const trimmedName = name.trim();
+    const trimmedDesc = typeof description === "string" ? description.trim() : "";
+
+    if (trimmedName.length < 2 || trimmedName.length > 200) {
+      return res.status(400).json({
+        success: false,
+        message: "Goal name must be between 2 and 200 characters"
+      });
+    }
+
+    if (trimmedDesc.length > 1000) {
+      return res.status(400).json({
+        success: false,
+        message: "Description must be 1000 characters or fewer"
+      });
+    }
+
+    if (!VALID_CATEGORIES.includes(category)) {
+      return res.status(400).json({
+        success: false,
+        message: "Category must be one of: skill, exam, career"
+      });
+    }
+
+    if (!VALID_PACES.includes(pacePreference)) {
+      return res.status(400).json({
+        success: false,
+        message: "Pace preference must be one of: slow, medium, fast"
+      });
+    }
+
+    // Check active goal and goal limit BEFORE calling AI or persisting anything
+    const existingActiveGoal = await UserGoal.findOne({
+      user: userId,
+      status: "active"
+    });
+
+    if (existingActiveGoal) {
+      return res.status(400).json({
+        success: false,
+        message: "You already have an active goal. Complete or deactivate it first."
+      });
+    }
 
     const createdGoalsCount = await Goal.countDocuments({
       createdBy: userId
@@ -223,38 +342,11 @@ export const createGoal = async (req, res) => {
       });
     }
 
-    /* create goal */
-
-    const newGoal = await Goal.create({
-      name,
-      category,
-      description,
-      createdBy: userId
-    });
-    /* check active goal */
-
-const existingActiveGoal = await UserGoal.findOne({
-  user: userId,
-  status: "active"
-});
-
-if (existingActiveGoal) {
-  return res.status(400).json({
-    success: false,
-    message: "You already have an active goal. Complete or deactivate it first."
-  });
-}
-    /* activate goal for user */
-
-    const userGoal = await UserGoal.create({
-      user: userId,
-      goal: newGoal._id,
-      pacePreference,
-      status: "active"
-    });
+    const user = await User.findById(userId).select("education");
+    const userEducation = user?.education || "General learner";
 
     /* AI generate first step */
-const  firstStepPrompt=`
+    const firstStepPrompt = `
 You are an expert curriculum designer and career mentor familiar with the Indian education system.
 
 Your task is to generate the FIRST step for a learning journey based on the user's goal.
@@ -278,10 +370,10 @@ If the learner is NOT in school (college, graduate, or general learner):
 - Focus on foundational knowledge required to start learning the skill.
 
 GOAL
-${name}
+${trimmedName}
 
 GOAL DESCRIPTION
-${description || "No additional description provided."}
+${trimmedDesc || "No additional description provided."}
 
 STEP DESIGN RULES
 - Generate ONLY the first step of the roadmap
@@ -314,15 +406,15 @@ OUTPUT FORMAT
 }
 `;
 
-    // Fetch recommendation resources in parallel with step generation (with 60s timeout to prevent hanging on Render cold start)
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 60000); // 60 second timeout
+    const timeoutId = setTimeout(() => controller.abort(), 60000);
+    const pythonApiUrl = (process.env.PYTHON_AI_API_URL || "https://resync-zq7l.onrender.com").replace(/\/+$/, "");
 
-    const recommendPromise = fetch("https://resync-zq7l.onrender.com/recommend", {
+    const recommendPromise = fetch(`${pythonApiUrl}/recommend`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        goal: name,
+        goal: trimmedName,
         user_id: userId.toString(),
         max_videos: 5
       }),
@@ -335,7 +427,7 @@ OUTPUT FORMAT
       .catch((err) => {
         clearTimeout(timeoutId);
         console.error("Recommendation API failed or timed out:", err.message);
-        return null; 
+        return null;
       });
 
     const [aiRaw, recommendations] = await Promise.all([
@@ -344,9 +436,8 @@ OUTPUT FORMAT
     ]);
 
     let parsed;
-
     try {
-      parsed = JSON.parse(aiRaw);
+      parsed = parseGeminiJSON(aiRaw);
     } catch {
       return res.status(500).json({
         success: false,
@@ -354,17 +445,37 @@ OUTPUT FORMAT
       });
     }
 
+    const { title, description: stepDesc, type, timeInHours } = parsed || {};
+    const parsedHours = Number(timeInHours);
+
+    if (
+      typeof title !== "string" ||
+      !title.trim() ||
+      typeof stepDesc !== "string" ||
+      !stepDesc.trim() ||
+      !VALID_STEP_TYPES.includes(type) ||
+      !Number.isFinite(parsedHours) ||
+      parsedHours <= 0
+    ) {
+      return res.status(500).json({
+        success: false,
+        message: "AI response incomplete"
+      });
+    }
+
+    let goalResources = [];
+    let goalRoadmap = [];
+    let goalRoadmapId = null;
+
     if (recommendations) {
-      newGoal.resources = recommendations.videos || [];
-      newGoal.roadmap = recommendations.roadmap || [];
-      newGoal.roadmapId = recommendations.session_id || null;
-      await newGoal.save();
+      goalResources = recommendations.videos || [];
+      goalRoadmap = recommendations.roadmap || [];
+      goalRoadmapId = recommendations.session_id || null;
     } else {
-      // FALLBACK: Generate roadmap and resources via Gemini if Python API fails
       try {
         const fallbackPrompt = `
-You are an expert curriculum designer. The user wants to learn: "${name}".
-Description: ${description || "No description provided."}
+You are an expert curriculum designer. The user wants to learn: "${trimmedName}".
+Description: ${trimmedDesc || "No description provided."}
 Education Level: ${userEducation}
 
 Generate a high-level step-by-step roadmap AND 3-5 high-quality YouTube search recommendations for this goal.
@@ -396,53 +507,112 @@ Return ONLY a JSON object with this exact structure (no markdown):
 Limit to 5 roadmap steps and 4 resources. Use standard search queries for the video urls.
 `;
         const fallbackRaw = await generateAI(fallbackPrompt);
-        const fallbackData = JSON.parse(fallbackRaw);
-        newGoal.roadmap = fallbackData.roadmap || [];
-        newGoal.resources = fallbackData.resources || [];
-        await newGoal.save();
+        const fallbackData = parseGeminiJSON(fallbackRaw);
+        goalRoadmap = fallbackData.roadmap || [];
+        goalResources = fallbackData.resources || [];
       } catch (fallbackErr) {
         console.error("Fallback roadmap generation failed:", fallbackErr.message);
       }
     }
 
-    const { title, description: stepDesc, type, timeInHours } = parsed;
+    // Re-check limits immediately prior to DB persistence
+    const [latestActive, latestCount] = await Promise.all([
+      UserGoal.findOne({ user: userId, status: "active" }),
+      Goal.countDocuments({ createdBy: userId })
+    ]);
 
-    const estimatedDays = Math.ceil(Number(timeInHours) / 2);
+    if (latestActive) {
+      return res.status(400).json({
+        success: false,
+        message: "You already have an active goal. Complete or deactivate it first."
+      });
+    }
 
-    /* create step */
+    if (latestCount >= 2) {
+      return res.status(400).json({
+        success: false,
+        message: "You can only create up to 2 goals"
+      });
+    }
 
-    const learningStep = await LearningStep.create({
-      goal: newGoal._id,
-      title,
-      description: stepDesc,
-      type,
-      estimatedDays,
-      sequence: 1
-    });
-
-    /* activate step */
-
+    const estimatedDays = Math.max(1, Math.ceil(parsedHours / 2));
     const deadline = new Date();
     deadline.setDate(deadline.getDate() + estimatedDays);
 
-    const userActiveStep = await UserActiveStep.create({
-      user: userId,
-      goal: newGoal._id,
-      step: learningStep._id,
-      deadline,
-      status: "active"
-    });
-
-    /* create first action */
-
+    let newGoal = null;
+    let userGoal = null;
+    let learningStep = null;
+    let userActiveStep = null;
     let firstAction = null;
 
-    if (type !== "project") {
-      firstAction = await generateFirstAction(
-        userActiveStep._id,
-        learningStep,
-        pacePreference
-      );
+    try {
+      newGoal = await Goal.create({
+        name: trimmedName,
+        category,
+        description: trimmedDesc,
+        createdBy: userId,
+        resources: goalResources,
+        roadmap: goalRoadmap,
+        roadmapId: goalRoadmapId
+      });
+
+      userGoal = await UserGoal.create({
+        user: userId,
+        goal: newGoal._id,
+        pacePreference,
+        status: "active"
+      });
+
+      learningStep = await LearningStep.create({
+        goal: newGoal._id,
+        title: title.trim(),
+        description: stepDesc.trim(),
+        type,
+        estimatedDays,
+        sequence: 1
+      });
+
+      userActiveStep = await UserActiveStep.create({
+        user: userId,
+        goal: newGoal._id,
+        step: learningStep._id,
+        deadline,
+        status: "active"
+      });
+
+      if (type !== "project") {
+        firstAction = await generateFirstAction(
+          userActiveStep._id,
+          learningStep,
+          pacePreference
+        );
+      }
+
+      await User.findByIdAndUpdate(userId, { hasCompletedOnboarding: true });
+    } catch (persistErr) {
+      // Roll back partial records so no orphaned Goal/Step/Action remains
+      if (firstAction?._id) {
+        await Action.deleteOne({ _id: firstAction._id }).catch(() => {});
+      }
+      if (userActiveStep?._id) {
+        await UserActiveStep.deleteOne({ _id: userActiveStep._id }).catch(() => {});
+      }
+      if (learningStep?._id) {
+        await LearningStep.deleteOne({ _id: learningStep._id }).catch(() => {});
+      }
+      if (userGoal?._id) {
+        await UserGoal.deleteOne({ _id: userGoal._id }).catch(() => {});
+      }
+      if (newGoal?._id) {
+        await Goal.deleteOne({ _id: newGoal._id }).catch(() => {});
+      }
+      if (persistErr?.code === 11000) {
+        return res.status(409).json({
+          success: false,
+          message: "You already have an active goal. Complete or deactivate it first."
+        });
+      }
+      throw persistErr;
     }
 
     return res.status(201).json({
@@ -467,8 +637,8 @@ Limit to 5 roadmap steps and 4 resources. Use standard search queries for the vi
               estimatedMinutes: firstAction.estimatedMinutes
             }
           : null,
-        resources: recommendations?.videos || [],
-        roadmapId: recommendations?.session_id || null
+        resources: goalResources,
+        roadmapId: goalRoadmapId
       }
     });
 
@@ -478,7 +648,8 @@ Limit to 5 roadmap steps and 4 resources. Use standard search queries for the vi
       success: false,
       message: "Internal server error"
     });
-
+  } finally {
+    creatingGoalUsers.delete(userKey);
   }
 };
 
@@ -491,6 +662,13 @@ export const deleteGoal = async (req, res) => {
       return res.status(400).json({
         success: false,
         message: "Goal ID required"
+      });
+    }
+
+    if (!mongoose.Types.ObjectId.isValid(goalId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid goal ID"
       });
     }
 
@@ -507,9 +685,45 @@ export const deleteGoal = async (req, res) => {
       });
     }
 
-    // Delete related records scoped to user
-    await UserGoal.deleteMany({ user: userId, goal: goalId });
+    const activeUserGoal = await UserGoal.findOne({
+      user: userId,
+      goal: goalId,
+      status: "active"
+    });
 
+    if (activeUserGoal) {
+      return res.status(400).json({
+        success: false,
+        message: "Pause the active goal before deleting it"
+      });
+    }
+
+    const [steps, activeSteps] = await Promise.all([
+      LearningStep.find({ goal: goalId }).select("_id"),
+      UserActiveStep.find({ user: userId, goal: goalId }).select("_id")
+    ]);
+
+    const stepIds = steps.map((s) => s._id);
+    const activeStepIds = activeSteps.map((s) => s._id);
+
+    if (activeStepIds.length > 0 || stepIds.length > 0) {
+      await Action.deleteMany({
+        user: userId,
+        $or: [
+          ...(activeStepIds.length > 0 ? [{ userActiveStep: { $in: activeStepIds } }] : []),
+          ...(stepIds.length > 0 ? [{ step: { $in: stepIds } }] : [])
+        ]
+      });
+    }
+
+    if (stepIds.length > 0) {
+      await ProjectSubmission.deleteMany({
+        user: userId,
+        step: { $in: stepIds }
+      });
+    }
+
+    // Delete remaining goal-related records
     await UserActiveStep.deleteMany({
       user: userId,
       goal: goalId
@@ -519,8 +733,15 @@ export const deleteGoal = async (req, res) => {
       goal: goalId
     });
 
-    // Finally delete goal
-    await Goal.deleteOne({ _id: goalId, createdBy: userId });
+    await UserGoal.deleteMany({
+      user: userId,
+      goal: goalId
+    });
+
+    await Goal.deleteOne({
+      _id: goalId,
+      createdBy: userId
+    });
 
     return res.status(200).json({
       success: true,

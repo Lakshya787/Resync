@@ -33,7 +33,7 @@ const userActiveStepSchema = new mongoose.Schema(
   { timestamps: true }
 );
 userActiveStepSchema.index(
-  { user: 1, goal: 1, status: 1 },
+  { user: 1, status: 1 },
   {
     unique: true,
     partialFilterExpression: { status: "active" }

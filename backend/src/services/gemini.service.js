@@ -1,16 +1,32 @@
 import { GoogleGenAI } from "@google/genai";
 
-const primaryAI = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY,
-});
+let cachedPrimaryAI = null;
+let cachedFallbackAI = null;
 
-const fallbackAI = process.env.GEMINI_API_KEY_1 ? new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY_1,
-}) : null;
+const getPrimaryAI = () => {
+  if (!process.env.GEMINI_API_KEY) {
+    throw new Error("GEMINI_API_KEY environment variable is not set.");
+  }
+  if (!cachedPrimaryAI) {
+    cachedPrimaryAI = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+  }
+  return cachedPrimaryAI;
+};
+
+const getFallbackAI = () => {
+  if (!process.env.GEMINI_API_KEY_1) return null;
+  if (!cachedFallbackAI) {
+    cachedFallbackAI = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY_1 });
+  }
+  return cachedFallbackAI;
+};
 
 export const generateAI = async (prompt, maxRetries = 3) => {
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   let attempt = 0;
+
+  const primaryAI = getPrimaryAI();
+  const fallbackAI = getFallbackAI();
 
   // Models ordered newest → oldest; Gemini 3 Flash is the current default.
   // gemini-2.0-flash is restricted to existing customers as of March 2026 —

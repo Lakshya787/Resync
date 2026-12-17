@@ -3,10 +3,25 @@ import crypto from "crypto";
 
 export const getAuthCookieOptions = () => {
   const isProduction = process.env.NODE_ENV === "production";
+  const envSameSite = process.env.COOKIE_SAME_SITE?.trim().toLowerCase();
+  const sameSite = ["lax", "strict", "none"].includes(envSameSite)
+    ? envSameSite
+    : isProduction
+      ? "none"
+      : "lax";
+
+  const envSecure = process.env.COOKIE_SECURE?.trim().toLowerCase();
+  const secure =
+    envSecure === "true"
+      ? true
+      : envSecure === "false"
+        ? false
+        : sameSite === "none" || isProduction;
+
   return {
     httpOnly: true,
-    secure: isProduction,
-    sameSite: isProduction ? "none" : "lax",
+    secure,
+    sameSite,
     path: "/",
   };
 };

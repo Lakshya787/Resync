@@ -20,7 +20,7 @@ export default function MascotWidget({ dashboard }) {
             // Fallback to step if no weak topics
             setDialogue(dashboard?.activeStep ? `Your current step is: ${dashboard.activeStep.title}` : "You have no active steps right now. Start learning!");
           }
-        } catch (err) {
+        } catch {
           setDialogue("Keep up the great work! Let's hit our goals today.");
         }
       } else if (choice === 1) {

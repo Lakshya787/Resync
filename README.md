@@ -66,12 +66,30 @@ npm run dev
 
 ## Environment Variables
 
-Create `.env` in backend
+Create `.env` in `backend/` (see `backend/.env.example`):
 
 ```
-PORT=5000
-MONGO_URI=your_mongo_connection
-GEMINI_API_KEY=your_api_key
+PORT=8000
+NODE_ENV=development
+MONGODB_URI=your_mongo_connection
+JWT_SECRET=your_jwt_secret
+FRONTEND_URL=http://localhost:5173
+CORS_ORIGINS=http://localhost:5173
+BREVO_API_KEY=your_brevo_api_key
+GEMINI_API_KEY=your_gemini_api_key
+GEMINI_API_KEY_1=optional_fallback_gemini_key
+PYTHON_AI_API_URL=https://resync-zq7l.onrender.com
+YOUTUBE_API_KEY=optional_youtube_api_key
+SUPADATA_API_KEY=optional_supadata_api_key
+COOKIE_SAME_SITE=lax
+COOKIE_SECURE=false
+```
+
+Create `.env` in `frontend/` if needed (see `frontend/.env.example`):
+
+```
+VITE_API_URL=
+VITE_PROXY_TARGET=http://localhost:8000
 ```
 
 ## Future Improvements

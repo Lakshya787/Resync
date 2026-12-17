@@ -19,28 +19,28 @@ const ActionCalendar = () => {
   const daysInMonth = new Date(year, month + 1, 0).getDate();
   const firstDayOfMonth = new Date(year, month, 1).getDay();
 
-  const fetchHistory = async () => {
-    try {
-      const res = await api.get("/actions/history");
-      const actions = res.data.data;
-      const grouped = {};
-
-      actions.forEach((action) => {
-        const d = new Date(
-          action.completedAt || action.startedAt || action.updatedAt
-        );
-        const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-        if (!grouped[date]) grouped[date] = [];
-        grouped[date].push(action);
-      });
-
-      setHistory(grouped);
-    } catch (error) {
-      console.error(error);
-    }
-  };
-
   useEffect(() => {
+    const fetchHistory = async () => {
+      try {
+        const res = await api.get("/actions/history");
+        const actions = res.data.data;
+        const grouped = {};
+
+        actions.forEach((action) => {
+          const d = new Date(
+            action.completedAt || action.startedAt || action.updatedAt
+          );
+          const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+          if (!grouped[date]) grouped[date] = [];
+          grouped[date].push(action);
+        });
+
+        setHistory(grouped);
+      } catch (error) {
+        console.error(error);
+      }
+    };
+
     fetchHistory();
   }, []);
 
