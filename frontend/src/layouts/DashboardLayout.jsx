@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Outlet, useNavigate, useLocation } from "react-router-dom";
 import Sidebar from "../components/Sidebar";
 import Footer from "../components/Footer";
@@ -14,6 +14,13 @@ export default function DashboardLayout() {
   const [retryKey, setRetryKey] = useState(0);
   const navigate = useNavigate();
   const location = useLocation();
+  const navigateRef = useRef(navigate);
+  const locationPathRef = useRef(location.pathname);
+
+  useEffect(() => {
+    navigateRef.current = navigate;
+    locationPathRef.current = location.pathname;
+  }, [navigate, location.pathname]);
 
   const refreshDashboard = useCallback(async () => {
     try {
@@ -37,23 +44,16 @@ export default function DashboardLayout() {
         if (!active) return;
 
         if (res.data.success) {
-          const dashData = res.data.data;
-          setDashboard(dashData);
-
-          const isOnboarded =
-            Boolean(dashData.hasCompletedOnboarding) || dashData.totalGoals > 0;
-
-          if (!isOnboarded && location.pathname !== "/onboarding") {
-            navigate("/onboarding", { replace: true });
-          } else if (isOnboarded && location.pathname === "/onboarding") {
-            navigate("/home", { replace: true });
-          }
+          setDashboard(res.data.data);
         }
         setGuardStatus("ready");
       } catch (err) {
         if (!active) return;
         if (err.response?.status === 401 || err.response?.status === 403) {
-          navigate("/login", { replace: true, state: { from: location.pathname } });
+          navigateRef.current("/login", {
+            replace: true,
+            state: { from: locationPathRef.current },
+          });
         } else {
           setGuardError(
             err.response?.data?.message || "Unable to verify your session. Please try again."
@@ -67,7 +67,20 @@ export default function DashboardLayout() {
     return () => {
       active = false;
     };
-  }, [location.pathname, navigate, retryKey]);
+  }, [retryKey]);
+
+  useEffect(() => {
+    if (guardStatus !== "ready" || !dashboard) return;
+
+    const isOnboarded =
+      Boolean(dashboard.hasCompletedOnboarding) || dashboard.totalGoals > 0;
+
+    if (!isOnboarded && location.pathname !== "/onboarding") {
+      navigate("/onboarding", { replace: true });
+    } else if (isOnboarded && location.pathname === "/onboarding") {
+      navigate("/home", { replace: true });
+    }
+  }, [guardStatus, dashboard, location.pathname, navigate]);
 
   if (guardStatus === "loading") {
     return (

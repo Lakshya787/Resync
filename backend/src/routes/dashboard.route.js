@@ -1,10 +1,10 @@
 import express from "express";
 import { getDashboard } from "../controllers/dashboard.controller.js";
 import { authMiddleware } from "../middlewares/auth.middleware.js";
-import { aiRateLimiter } from "../middlewares/rateLimit.middleware.js";
+import { dashboardRateLimiter } from "../middlewares/rateLimit.middleware.js";
 
 const dashboardRouter = express.Router();
 
-dashboardRouter.get("/", authMiddleware, aiRateLimiter, getDashboard);
+dashboardRouter.get("/", authMiddleware, dashboardRateLimiter, getDashboard);
 
 export default dashboardRouter;

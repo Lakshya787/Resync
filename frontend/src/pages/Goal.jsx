@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useOutletContext } from "react-router-dom";
 import api from "../Api";
 import Card from "../components/Card";
 import Button from "../components/Button";
 import Input from "../components/Input";
  
 export default function Goal() {
+  const outletContext = useOutletContext();
+  const refreshDashboard = outletContext?.refreshDashboard;
   const [goals, setGoals]           = useState([]);
   const [activeGoal, setActiveGoal] = useState(null);
   const [loading, setLoading]       = useState(true);
@@ -67,6 +70,7 @@ export default function Goal() {
       setPace("medium");
 
       await fetchData();
+      await refreshDashboard?.();
     } catch (err) {
       setError(err.response?.data?.message || "Failed to create goal");
     } finally {
@@ -84,6 +88,7 @@ export default function Goal() {
       setActionLoading(true);
       await api.post("/goal/select", { goalId, pacePreference: selectedPace });
       await fetchData();
+      await refreshDashboard?.();
     } catch (err) {
       setError(err.response?.data?.message || "Failed to activate goal");
     } finally {
@@ -100,6 +105,7 @@ export default function Goal() {
       setActionLoading(true);
       await api.patch("/goal/pause");
       await fetchData();
+      await refreshDashboard?.();
     } catch (err) {
       setError(err.response?.data?.message || "Failed to pause goal");
     } finally {
@@ -117,6 +123,7 @@ export default function Goal() {
       setActionLoading(true);
       await api.delete(`/goal/${goalId}`);
       await fetchData();
+      await refreshDashboard?.();
     } catch (err) {
       setError(err.response?.data?.message || "Failed to delete goal");
     } finally {

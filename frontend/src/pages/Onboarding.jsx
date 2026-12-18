@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useOutletContext } from "react-router-dom";
 import { DotLottieReact } from '@lottiefiles/dotlottie-react';
 import api from "../Api";
 import Button from "../components/Button";
@@ -10,6 +10,8 @@ import TalkingM from "../assets/TalkingM.lottie";
 
 export default function Onboarding() {
   const navigate = useNavigate();
+  const outletContext = useOutletContext();
+  const refreshDashboard = outletContext?.refreshDashboard;
   const [step, setStep] = useState(0); // 0 is Welcome step
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -45,7 +47,10 @@ export default function Onboarding() {
         pacePreference: pace,
       });
 
-      // 3. Complete
+      // 3. Refresh layout dashboard state before navigating
+      await refreshDashboard?.();
+
+      // 4. Complete
       navigate("/home", { replace: true });
     } catch (err) {
       console.error(err);

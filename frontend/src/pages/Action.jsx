@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useOutletContext } from "react-router-dom";
 import api from "../Api";
 import Card from "../components/Card";
 import Button from "../components/Button";
@@ -10,6 +11,8 @@ const formatTime = (sec) => {
 };
 
 export default function Action() {
+  const outletContext = useOutletContext();
+  const refreshDashboard = outletContext?.refreshDashboard;
   const [action, setAction]           = useState(null);
   const [loading, setLoading]         = useState(true);
   const [running, setRunning]         = useState(false);
@@ -127,6 +130,7 @@ export default function Action() {
 
       await api.post("/actions/complete", { actionId: action._id });
       await fetchAction();
+      await refreshDashboard?.();
     } catch (err) {
       setError(err.response?.data?.message || "Failed to complete action");
       await fetchAction();
@@ -134,7 +138,7 @@ export default function Action() {
       actionLockRef.current = false;
       setActionLoading(false);
     }
-  }, [action, running, actionLoading, stopTimer, fetchAction]);
+  }, [action, running, actionLoading, stopTimer, fetchAction, refreshDashboard]);
 
   if (loading) {
     return <div className="text-foreground/50 font-bold uppercase tracking-widest animate-pulse">Loading action…</div>;

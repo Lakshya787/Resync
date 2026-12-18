@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Link, useOutletContext } from "react-router-dom";
 import api from "../Api";
 import Card from "../components/Card";
 import Button from "../components/Button";
@@ -15,32 +16,43 @@ const isValidHttpUrl = (value) => {
 };
 
 export default function Project() {
+  const outletContext = useOutletContext();
+  const refreshDashboard = outletContext?.refreshDashboard;
   const [repoLink, setRepoLink] = useState("");
   const [description, setDescription] = useState("");
   const [history, setHistory] = useState([]);
+  const [activeStep, setActiveStep] = useState(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [submittedSuccess, setSubmittedSuccess] = useState(false);
   const [error, setError] = useState(null);
   const submitLockRef = useRef(false);
+
+  const isProjectStep = activeStep?.type === "project";
  
-  const fetchHistory = async () => {
+  const fetchData = useCallback(async () => {
     try {
-      const res = await api.get("/project/history");
-      setHistory(res.data.data);
+      const [historyRes, stepRes] = await Promise.all([
+        api.get("/project/history"),
+        api.get("/step/active").catch(() => ({ data: { data: null } })),
+      ]);
+      setHistory(historyRes.data.data ?? []);
+      setActiveStep(stepRes.data.data ?? null);
     } catch (err) {
       setError(err.response?.data?.message || "Failed to load project history");
     } finally {
       setLoading(false);
     }
-  };
- 
-  useEffect(() => {
-    fetchHistory();
   }, []);
  
+  useEffect(() => {
+    fetchData();
+  }, [fetchData]);
+ 
   const submitProject = async () => {
-    if (submitLockRef.current || submitting) return;
+    if (!isProjectStep || submitLockRef.current || submitting) return;
     setError(null);
+    setSubmittedSuccess(false);
     const trimmedLink = repoLink.trim();
     if (!trimmedLink) {
       setError("Repository link is required");
@@ -61,7 +73,9 @@ export default function Project() {
 
       setRepoLink("");
       setDescription("");
-      await fetchHistory();
+      setSubmittedSuccess(true);
+      await fetchData();
+      await refreshDashboard?.();
     } catch (err) {
       setError(err.response?.data?.message || "Submission failed");
     } finally {
@@ -78,41 +92,97 @@ export default function Project() {
           {error}
         </div>
       )}
+
+      {submittedSuccess && (
+        <div className="rounded-md border-2 border-secondary bg-secondary/10 px-4 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <p className="text-sm font-bold text-foreground">
+            Project submitted! Go to your Steps page and mark the step completed to claim +200 EXP.
+          </p>
+          <Link
+            to="/step"
+            className="inline-flex items-center justify-center rounded-md px-5 py-2.5 text-xs font-extrabold uppercase tracking-wider bg-secondary text-white hover:bg-green-600 transition-colors shrink-0"
+          >
+            Complete Step (+200 EXP)
+          </Link>
+        </div>
+      )}
  
       {/* SUBMIT PROJECT */}
       <Card bgColor="bg-background">
         <h2 className="text-xl font-extrabold mb-6 uppercase tracking-tight">
           Submit Project
         </h2>
- 
-        <div className="space-y-4">
-          <div>
-            <label className="block text-sm font-bold text-foreground mb-2 uppercase tracking-wide">Repository Link</label>
-            <Input
-              value={repoLink}
-              onChange={(e) => setRepoLink(e.target.value)}
-              placeholder="https://github.com/..."
-            />
+
+        {loading ? (
+          <p className="text-foreground/50 font-bold uppercase tracking-widest animate-pulse">
+            Checking active step…
+          </p>
+        ) : !isProjectStep ? (
+          <div className="space-y-4">
+            <p className="text-base font-medium text-foreground/80">
+              {activeStep
+                ? `Your active step ("${activeStep.title}") is a ${activeStep.type || "study"} step. Complete your actions on the current step until a project step is unlocked.`
+                : "No active project step found. Start or complete steps on your active goal to reach a project step."}
+            </p>
+            <div className="flex flex-wrap gap-3">
+              {activeStep ? (
+                <Link
+                  to="/action"
+                  className="inline-flex items-center justify-center rounded-md px-5 py-2.5 text-xs font-extrabold uppercase tracking-wider bg-primary text-white hover:bg-primary/90 transition-colors"
+                >
+                  Go to Daily Action
+                </Link>
+              ) : null}
+              <Link
+                to="/step"
+                className="inline-flex items-center justify-center rounded-md px-5 py-2.5 text-xs font-extrabold uppercase tracking-wider bg-muted text-foreground hover:bg-muted/80 transition-colors"
+              >
+                View Steps
+              </Link>
+            </div>
           </div>
- 
-          <div>
-            <label className="block text-sm font-bold text-foreground mb-2 uppercase tracking-wide">Description</label>
-            <textarea
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="What did you build?"
-              className="w-full p-4 rounded-md bg-muted text-foreground focus:border-2 focus:border-primary outline-none h-32 resize-none"
-            />
+        ) : (
+          <div className="space-y-4">
+            <div className="rounded-md bg-muted px-4 py-3 text-sm font-bold text-foreground/80">
+              Active Project Step: {activeStep.title}
+            </div>
+
+            <div>
+              <label className="block text-sm font-bold text-foreground mb-2 uppercase tracking-wide">Repository Link</label>
+              <Input
+                value={repoLink}
+                onChange={(e) => setRepoLink(e.target.value)}
+                placeholder="https://github.com/..."
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-bold text-foreground mb-2 uppercase tracking-wide">Description</label>
+              <textarea
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="What did you build?"
+                className="w-full p-4 rounded-md bg-muted text-foreground focus:border-2 focus:border-primary outline-none h-32 resize-none"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-4 pt-2">
+              <Button
+                onClick={submitProject}
+                disabled={submitting}
+                variant="primary"
+              >
+                {submitting ? "SUBMITTING…" : "SUBMIT PROJECT"}
+              </Button>
+              <Link
+                to="/step"
+                className="text-xs font-extrabold uppercase tracking-wider text-secondary hover:underline"
+              >
+                Already submitted? Complete Step on Steps →
+              </Link>
+            </div>
           </div>
- 
-          <Button
-            onClick={submitProject}
-            disabled={submitting}
-            variant="primary"
-          >
-            {submitting ? "SUBMITTING…" : "SUBMIT PROJECT"}
-          </Button>
-        </div>
+        )}
       </Card>
  
       {/* PROJECT HISTORY */}

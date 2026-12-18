@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Link, useOutletContext } from "react-router-dom";
 import api from "../Api";
 import Card from "../components/Card";
 import Button from "../components/Button";
@@ -10,6 +11,8 @@ const formatDate = (dateStr) => {
 };
  
 export default function Step() {
+  const outletContext = useOutletContext();
+  const refreshDashboard = outletContext?.refreshDashboard;
   const [activeStep, setActiveStep]       = useState(null);
   const [history, setHistory]             = useState([]);
   const [loading, setLoading]             = useState(true);
@@ -45,6 +48,7 @@ export default function Step() {
       setActionLoading(true);
       await api.post("/step/complete");
       await fetchData();
+      await refreshDashboard?.();
     } catch (err) {
       setError(err.response?.data?.message || "Failed to complete step");
     } finally {
@@ -61,6 +65,7 @@ export default function Step() {
       setActionLoading(true);
       await api.post("/step/create");
       await fetchData();
+      await refreshDashboard?.();
     } catch (err) {
       setError(err.response?.data?.message || "Failed to generate next step");
     } finally {
@@ -96,6 +101,12 @@ export default function Step() {
  
         {activeStep ? (
           <>
+            <div className="mb-3">
+              <span className="inline-block px-3 py-1 rounded-full text-xs font-extrabold uppercase tracking-widest bg-primary/15 text-primary">
+                Type: {activeStep.type || "study"}
+              </span>
+            </div>
+
             <h3 className="text-3xl font-extrabold mb-4 text-foreground">{activeStep.title}</h3>
  
             {activeStep.description && (
@@ -104,9 +115,23 @@ export default function Step() {
               </p>
             )}
  
-            <p className="text-sm text-secondary font-bold uppercase tracking-widest mb-8">
+            <p className="text-sm text-secondary font-bold uppercase tracking-widest mb-6">
               Deadline: {formatDate(activeStep.deadline)}
             </p>
+
+            {activeStep.type === "project" && (
+              <div className="mb-6 rounded-lg border-2 border-primary/30 bg-primary/5 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                <p className="text-sm font-bold text-foreground/80">
+                  This is a project step. Submit your project repository before completing this step to earn 200 EXP.
+                </p>
+                <Link
+                  to="/project"
+                  className="inline-flex items-center justify-center rounded-md px-5 py-2.5 text-xs font-extrabold uppercase tracking-wider bg-primary text-white hover:bg-primary/90 transition-colors shrink-0"
+                >
+                  Submit Project
+                </Link>
+              </div>
+            )}
  
             <Button
               onClick={completeStep}
