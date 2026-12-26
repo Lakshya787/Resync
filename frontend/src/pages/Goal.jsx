@@ -4,6 +4,16 @@ import api from "../Api";
 import Card from "../components/Card";
 import Button from "../components/Button";
 import Input from "../components/Input";
+
+const isValidHttpUrl = (value) => {
+  if (typeof value !== "string") return false;
+  try {
+    const parsed = new URL(value.trim());
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+};
  
 export default function Goal() {
   const outletContext = useOutletContext();
@@ -176,39 +186,45 @@ export default function Goal() {
           <p className="text-sm font-medium text-foreground/60 mb-6">Expert-selected learning materials to help you with your active goal.</p>
           
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {activeGoal.goal.resources.map((video, idx) => (
-              <a
-                key={idx}
-                href={video.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="block p-4 border-2 border-border rounded-lg hover:border-primary transition-colors bg-muted"
-              >
-                <div className="flex flex-col h-full justify-between gap-3">
-                  <div>
-                    <h3 className="font-bold text-lg leading-tight">{video.title}</h3>
-                    <p className="text-sm text-foreground/70 mt-2 line-clamp-2">{video.description}</p>
+            {activeGoal.goal.resources.map((video, idx) => {
+              const safeUrl = isValidHttpUrl(video?.url) ? video.url.trim() : null;
+              const CardWrapper = safeUrl ? "a" : "div";
+              const linkProps = safeUrl
+                ? { href: safeUrl, target: "_blank", rel: "noopener noreferrer" }
+                : {};
+
+              return (
+                <CardWrapper
+                  key={idx}
+                  {...linkProps}
+                  className="block p-4 border-2 border-border rounded-lg hover:border-primary transition-colors bg-muted"
+                >
+                  <div className="flex flex-col h-full justify-between gap-3">
+                    <div>
+                      <h3 className="font-bold text-lg leading-tight">{video.title}</h3>
+                      <p className="text-sm text-foreground/70 mt-2 line-clamp-2">{video.description}</p>
+                    </div>
+                    <div className="flex flex-wrap gap-2 mt-auto pt-2">
+                      {video.channel && (
+                        <span className="text-xs font-bold uppercase py-1 px-2 border border-border bg-background rounded-full">
+                          {video.channel}
+                        </span>
+                      )}
+                      {video.duration && (
+                        <span className="text-xs font-bold uppercase py-1 px-2 border border-border rounded-full">
+                          {video.duration}
+                        </span>
+                      )}
+                      {video.difficulty_level && (
+                        <span className="text-xs font-bold uppercase py-1 px-2 bg-primary/10 text-primary rounded-full">
+                          {video.difficulty_level}
+                        </span>
+                      )}
+                    </div>
                   </div>
-                  <div className="flex flex-wrap gap-2 mt-auto pt-2">
-                    {video.channel && (
-                      <span className="text-xs font-bold uppercase py-1 px-2 border border-border bg-background rounded-full">
-                        {video.channel}
-                      </span>
-                    )}
-                    {video.duration && (
-                      <span className="text-xs font-bold uppercase py-1 px-2 border border-border rounded-full">
-                        {video.duration}
-                      </span>
-                    )}
-                    {video.difficulty_level && (
-                      <span className="text-xs font-bold uppercase py-1 px-2 bg-primary/10 text-primary rounded-full">
-                        {video.difficulty_level}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </a>
-            ))}
+                </CardWrapper>
+              );
+            })}
           </div>
         </Card>
       )}

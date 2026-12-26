@@ -80,6 +80,103 @@ const sanitizeHttpUrl = (raw) => {
   }
 };
 
+const sanitizeScalarString = (val, maxLen) => {
+  if (typeof val === "string") {
+    const trimmed = val.trim();
+    return trimmed ? trimmed.slice(0, maxLen) : undefined;
+  }
+  if (typeof val === "number" && Number.isFinite(val)) {
+    return String(val).slice(0, maxLen);
+  }
+  if (typeof val === "boolean") {
+    return String(val).slice(0, maxLen);
+  }
+  return undefined;
+};
+
+const sanitizeRecommendedRoadmap = (rawRoadmap) => {
+  if (!Array.isArray(rawRoadmap)) return [];
+  const sanitized = [];
+
+  for (let i = 0; i < rawRoadmap.length && sanitized.length < 30; i++) {
+    const step = rawRoadmap[i];
+    if (!step || typeof step !== "object" || Array.isArray(step)) continue;
+
+    const title = sanitizeScalarString(step.title, 500);
+    if (!title) continue;
+
+    const item = {
+      step_number: Number.isFinite(Number(step.step_number))
+        ? Number(step.step_number)
+        : sanitized.length + 1,
+      title,
+      concepts: Array.isArray(step.concepts)
+        ? step.concepts
+            .map((c) => sanitizeScalarString(c, 200))
+            .filter(Boolean)
+            .slice(0, 25)
+        : [],
+      video_urls: Array.isArray(step.video_urls)
+        ? step.video_urls.map(sanitizeHttpUrl).filter(Boolean).slice(0, 20)
+        : [],
+    };
+
+    const description = sanitizeScalarString(step.description, 5000);
+    if (description !== undefined) item.description = description;
+
+    const difficulty = sanitizeScalarString(step.difficulty, 100);
+    if (difficulty !== undefined) item.difficulty = difficulty;
+
+    sanitized.push(item);
+  }
+
+  return sanitized;
+};
+
+const sanitizeRecommendedResources = (rawResources) => {
+  if (!Array.isArray(rawResources)) return [];
+  const sanitized = [];
+
+  for (let i = 0; i < rawResources.length && sanitized.length < 20; i++) {
+    const r = rawResources[i];
+    if (!r || typeof r !== "object" || Array.isArray(r)) continue;
+
+    const title = sanitizeScalarString(r.title, 500);
+    const url = sanitizeHttpUrl(r.url);
+    if (!title || !url) continue;
+
+    const item = {
+      title,
+      url,
+      key_concepts: Array.isArray(r.key_concepts)
+        ? r.key_concepts
+            .map((c) => sanitizeScalarString(c, 200))
+            .filter(Boolean)
+            .slice(0, 25)
+        : [],
+    };
+
+    const description = sanitizeScalarString(r.description, 5000);
+    if (description !== undefined) item.description = description;
+
+    const channel = sanitizeScalarString(r.channel, 200);
+    if (channel !== undefined) item.channel = channel;
+
+    const duration = sanitizeScalarString(r.duration, 100);
+    if (duration !== undefined) item.duration = duration;
+
+    const difficultyLevel = sanitizeScalarString(r.difficulty_level, 100);
+    if (difficultyLevel !== undefined) item.difficulty_level = difficultyLevel;
+
+    const reason = sanitizeScalarString(r.reason, 1000);
+    if (reason !== undefined) item.reason = reason;
+
+    sanitized.push(item);
+  }
+
+  return sanitized;
+};
+
 const validateFallbackRoadmap = (rawRoadmap) => {
   if (!Array.isArray(rawRoadmap)) return [];
   return rawRoadmap
@@ -136,7 +233,7 @@ export const getGoals = async (req, res) => {
     });
 
   } catch (error) {
-    console.error("Get Goals Error:", error);
+    console.error("Get Goals Error:", error?.message || error);
     return res.status(500).json({
       success: false,
       message: "Internal server error"
@@ -169,7 +266,7 @@ export const getActiveGoal = async (req, res) => {
     });
 
   } catch (error) {
-    console.error("Get Active Goal Error:", error);
+    console.error("Get Active Goal Error:", error?.message || error);
     return res.status(500).json({
       success: false,
       message: "Internal server error"
@@ -304,7 +401,7 @@ export const selectGoal = async (req, res) => {
     });
 
   } catch (error) {
-    console.error("Select Goal Error:", error);
+    console.error("Select Goal Error:", error?.message || error);
     return res.status(500).json({
       success: false,
       message: "Internal server error"
@@ -356,7 +453,7 @@ export const pauseGoal = async (req, res) => {
     });
 
   } catch (error) {
-    console.error("Pause Goal Error:", error);
+    console.error("Pause Goal Error:", error?.message || error);
     return res.status(500).json({
       success: false,
       message: "Internal server error"
@@ -479,14 +576,13 @@ ${JSON.stringify(safeGoalData)}
       }),
       signal: controller.signal
     })
-      .then((res) => {
-        clearTimeout(timeoutId);
-        return res.ok ? res.json() : null;
-      })
+      .then(async (res) => (res.ok ? await res.json() : null))
       .catch((err) => {
-        clearTimeout(timeoutId);
-        console.error("Recommendation API failed or timed out:", err.message);
+        console.error("Recommendation API failed or timed out:", err?.message || err);
         return null;
+      })
+      .finally(() => {
+        clearTimeout(timeoutId);
       });
 
     const [aiRaw, recommendations] = await Promise.all([
@@ -529,10 +625,13 @@ ${JSON.stringify(safeGoalData)}
     let goalRoadmap = [];
     let goalRoadmapId = null;
 
-    if (recommendations) {
-      goalResources = recommendations.videos || [];
-      goalRoadmap = recommendations.roadmap || [];
-      goalRoadmapId = recommendations.session_id || null;
+    if (recommendations && typeof recommendations === "object" && !Array.isArray(recommendations)) {
+      goalResources = sanitizeRecommendedResources(recommendations.videos);
+      goalRoadmap = sanitizeRecommendedRoadmap(recommendations.roadmap);
+      goalRoadmapId =
+        typeof recommendations.session_id === "string" && recommendations.session_id.trim()
+          ? recommendations.session_id.trim()
+          : null;
     } else {
       try {
         const fallbackPrompt = `
@@ -684,7 +783,7 @@ ${JSON.stringify(safeGoalData)}
     });
 
   } catch (error) {
-    console.error("Create Goal Error:", error);
+    console.error("Create Goal Error:", error?.message || error);
     return res.status(500).json({
       success: false,
       message: "Internal server error"
@@ -790,7 +889,7 @@ export const deleteGoal = async (req, res) => {
     });
 
   } catch (error) {
-    console.error("Delete Goal Error:", error);
+    console.error("Delete Goal Error:", error?.message || error);
     return res.status(500).json({
       success: false,
       message: "Internal server error"

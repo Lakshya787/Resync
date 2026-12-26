@@ -45,12 +45,22 @@ const proxyToPython = async (req, res, endpoint, method = "GET", bodyPayload = u
     }
 
     if (!response.ok) {
-      if (data && typeof data === "object") {
-        return res.status(response.status).json(data);
+      console.error(`[AI Proxy] Upstream HTTP ${response.status} at ${endpoint}`);
+      if (response.status >= 400 && response.status < 500) {
+        const safeMessage =
+          response.status === 429
+            ? "AI Engine rate limit exceeded. Please try again later."
+            : response.status === 404
+              ? "Requested AI resource was not found."
+              : "AI Engine could not process this request.";
+        return res.status(response.status).json({
+          success: false,
+          message: safeMessage,
+        });
       }
       return res.status(502).json({
         success: false,
-        message: "AI Engine returned an invalid response.",
+        message: "AI Engine is currently unavailable.",
       });
     }
 
