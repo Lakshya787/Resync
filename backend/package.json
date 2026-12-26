@@ -7,7 +7,7 @@
   "type": "module",
   "main": "src/index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "node --test tests/*.test.js",
     "start": "node src/index.js",
     "dev": "nodemon src/index.js",
     "postinstall": "pip install -r requirements.txt || pip3 install -r requirements.txt || python -m pip install -r requirements.txt || echo '[WARN] pip not found, skipping Python deps'"
@@ -26,7 +26,13 @@
     "multer": "^2.1.1"
   },
   "devDependencies": {
+    "mongodb-memory-server": "^12.1.0",
     "nodemon": "^3.1.11",
     "prettier": "^3.8.1"
+  },
+  "config": {
+    "mongodbMemoryServer": {
+      "downloadDir": "node_modules/.cache/mongodb-binaries"
+    }
   }
 }
