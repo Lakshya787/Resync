@@ -139,7 +139,9 @@ export const generateNextAction = async (userActiveStepId) => {
   let revisionFocus = null;
 
   if (nextSequence % 5 === 0) {
-    const userQuizzes = await QuizResult.find({ userId: activeStep.user.toString() });
+    const userQuizzes = await QuizResult.find({ userId: activeStep.user.toString() })
+      .sort({ createdAt: -1 })
+      .limit(10);
     const wrongTopics = [];
     userQuizzes.forEach(q => {
       if (q.wrongTopics && q.wrongTopics.length > 0) {

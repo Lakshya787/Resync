@@ -1,35 +1,48 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import api from "../Api";
+import Card from "../components/Card";
 import Button from "../components/Button";
+
+const formatLocalDate = (value) => {
+  if (!value) return null;
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? null : d.toLocaleDateString();
+};
 
 export default function Roadmap() {
   const [dynamicSteps, setDynamicSteps] = useState([]);
   const [expectedSteps, setExpectedSteps] = useState([]);
   const [viewMode, setViewMode] = useState("dynamic"); // "dynamic" | "expected" | "compare"
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  const fetchRoadmapData = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [historyRes, goalRes] = await Promise.all([
+        api.get("/step/history"),
+        api.get("/goal/active"),
+      ]);
+
+      setDynamicSteps(historyRes.data.data || []);
+
+      const activeGoalData = goalRes.data.data;
+      if (activeGoalData?.goal?.roadmap) {
+        setExpectedSteps(activeGoalData.goal.roadmap);
+      } else {
+        setExpectedSteps([]);
+      }
+    } catch (err) {
+      setError(err.response?.data?.message || "Failed to load roadmap");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    async function fetchRoadmapData() {
-      try {
-        const [historyRes, goalRes] = await Promise.all([
-          api.get("/step/history").catch(() => ({ data: { data: [] } })),
-          api.get("/goal/active").catch(() => ({ data: { data: null } }))
-        ]);
-        
-        setDynamicSteps(historyRes.data.data || []);
-        
-        const activeGoalData = goalRes.data.data;
-        if (activeGoalData && activeGoalData.goal && activeGoalData.goal.roadmap) {
-          setExpectedSteps(activeGoalData.goal.roadmap);
-        } else {
-          setExpectedSteps([]);
-        }
-      } catch (err) {
-        console.error(err);
-      }
-    }
-
     fetchRoadmapData();
-  }, []);
+  }, [fetchRoadmapData]);
 
   const renderTimeline = (steps, isExpected = false) => {
     if (!steps || steps.length === 0) {
@@ -65,13 +78,14 @@ export default function Roadmap() {
             badgeColor = "bg-primary text-white";
           }
 
-          const title = isExpected ? step.title : step.title;
-          const description = isExpected ? step.description : step.description;
-          const labelType = isExpected ? (step.difficulty || "STEP") : step.type;
+          const title = step.title || "Untitled Step";
+          const description = step.description || "—";
+          const labelType = isExpected ? (step.difficulty || "—") : (step.type || "—");
+          const completedDate = !isExpected ? formatLocalDate(step.completedAt) : null;
 
           return (
             <div
-              key={isExpected ? index : (step.stepId ?? index)}
+              key={isExpected ? `expected-${step.step_number || index}` : (step.stepId ?? `dyn-${index}`)}
               className={`relative flex items-center mb-12 ${
                 isLeft ? "justify-start" : "justify-end"
               }`}
@@ -112,9 +126,9 @@ export default function Roadmap() {
                   </div>
                 )}
 
-                {!isExpected && step.completedAt && (
+                {completedDate && (
                   <div className="text-xs mt-3 font-bold text-secondary uppercase tracking-wider">
-                    Completed: {new Date(step.completedAt).toLocaleDateString("en-IN", { timeZone: "UTC" })}
+                    Completed: {completedDate}
                   </div>
                 )}
               </div>
@@ -139,12 +153,12 @@ export default function Roadmap() {
               expectedSteps.map((step, idx) => (
                 <div key={idx} className="bg-background border-4 border-primary/50 p-4 rounded-lg shadow-sm">
                   <div className="flex justify-between items-start">
-                    <h4 className="font-extrabold text-lg">{step.step_number || idx + 1}. {step.title}</h4>
+                    <h4 className="font-extrabold text-lg">{step.step_number || idx + 1}. {step.title || "Untitled Step"}</h4>
                     <span className="text-[10px] bg-primary text-white font-bold uppercase px-2 py-1 rounded-md">
-                      {step.difficulty}
+                      {step.difficulty || "—"}
                     </span>
                   </div>
-                  <p className="text-sm text-foreground/70 mt-2">{step.description}</p>
+                  <p className="text-sm text-foreground/70 mt-2">{step.description || "—"}</p>
                 </div>
               ))
             )}
@@ -160,13 +174,13 @@ export default function Roadmap() {
               dynamicSteps.map((step, idx) => (
                 <div key={idx} className={`p-4 rounded-lg border-4 shadow-sm ${step.status === 'completed' ? 'bg-secondary/10 border-secondary' : step.status === 'active' ? 'bg-accent/10 border-accent' : 'bg-background border-muted'}`}>
                   <div className="flex justify-between items-start">
-                    <h4 className="font-extrabold text-lg">{step.title}</h4>
+                    <h4 className="font-extrabold text-lg">{step.title || "Untitled Step"}</h4>
                     <span className={`text-[10px] text-white font-bold uppercase px-2 py-1 rounded-md ${step.status === 'completed' ? 'bg-secondary' : step.status === 'active' ? 'bg-accent' : 'bg-foreground'}`}>
-                      {step.status}
+                      {step.status || "—"}
                     </span>
                   </div>
-                  <p className="text-sm text-foreground/70 mt-2">{step.description}</p>
-                  <p className="text-xs font-bold text-foreground/50 uppercase tracking-widest mt-3">Type: {step.type}</p>
+                  <p className="text-sm text-foreground/70 mt-2">{step.description || "—"}</p>
+                  <p className="text-xs font-bold text-foreground/50 uppercase tracking-widest mt-3">Type: {step.type || "—"}</p>
                 </div>
               ))
             )}
@@ -216,9 +230,24 @@ export default function Roadmap() {
         </button>
       </div>
 
-      {viewMode === "dynamic" && renderTimeline(dynamicSteps, false)}
-      {viewMode === "expected" && renderTimeline(expectedSteps, true)}
-      {viewMode === "compare" && renderCompare()}
+      {loading && (
+        <div className="text-center text-foreground/50 font-bold uppercase tracking-widest mt-12 animate-pulse">
+          Loading roadmap…
+        </div>
+      )}
+
+      {!loading && error && (
+        <Card variant="danger" bgColor="bg-background" className="text-center max-w-lg mx-auto">
+          <p className="text-error font-bold mb-4">{error}</p>
+          <Button onClick={fetchRoadmapData} variant="danger">
+            RETRY
+          </Button>
+        </Card>
+      )}
+
+      {!loading && !error && viewMode === "dynamic" && renderTimeline(dynamicSteps, false)}
+      {!loading && !error && viewMode === "expected" && renderTimeline(expectedSteps, true)}
+      {!loading && !error && viewMode === "compare" && renderCompare()}
 
     </div>
   );

@@ -354,22 +354,76 @@ export const getActionHistory = async (req, res) => {
   try {
 
     const userId = req.user._id;
-
-    const history = await Action.find({
+    const filter = {
       user: userId,
       status: "completed"
-    })
-    .sort({ completedAt: -1 })
-    .select("title description sequence completedAt");
+    };
+
+    const { month, from, to } = req.query || {};
+    if (typeof month === "string" && /^\d{4}-\d{2}$/.test(month.trim())) {
+      const [yStr, mStr] = month.trim().split("-");
+      const y = Number(yStr);
+      const m = Number(mStr);
+      if (m >= 1 && m <= 12) {
+        // Widen range by 1 day on each edge so client timezones (e.g. IST) don't miss boundary days
+        const start = new Date(Date.UTC(y, m - 1, 1));
+        start.setUTCDate(start.getUTCDate() - 1);
+        const end = new Date(Date.UTC(y, m, 1));
+        end.setUTCDate(end.getUTCDate() + 1);
+        filter.$or = [
+          { completedAt: { $gte: start, $lt: end } },
+          { completedAt: null, updatedAt: { $gte: start, $lt: end } }
+        ];
+      }
+    } else if (from || to) {
+      const range = {};
+      if (from) {
+        const fromDate = new Date(from);
+        if (Number.isNaN(fromDate.getTime())) {
+          return res.status(400).json({ success: false, message: "Invalid 'from' date" });
+        }
+        range.$gte = fromDate;
+      }
+      if (to) {
+        const toDate = new Date(to);
+        if (Number.isNaN(toDate.getTime())) {
+          return res.status(400).json({ success: false, message: "Invalid 'to' date" });
+        }
+        range.$lte = toDate;
+      }
+      if (Object.keys(range).length > 0) {
+        filter.completedAt = range;
+      }
+    }
+
+    const page = Math.max(1, parseInt(req.query?.page, 10) || 1);
+    const limit = Math.min(500, Math.max(1, parseInt(req.query?.limit, 10) || 200));
+    const skip = (page - 1) * limit;
+
+    const [history, total] = await Promise.all([
+      Action.find(filter)
+        .sort({ completedAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .select("title description sequence completedAt"),
+      Action.countDocuments(filter)
+    ]);
 
     return res.status(200).json({
       success: true,
       count: history.length,
+      total,
+      pagination: {
+        page,
+        limit,
+        total,
+        hasMore: skip + history.length < total
+      },
       data: history
     });
 
   } catch (error) {
-    console.error("Action controller error:", error);
+    console.error("Action controller error:", error?.message || error);
     return res.status(500).json({
       success: false,
       message: "Internal server error"

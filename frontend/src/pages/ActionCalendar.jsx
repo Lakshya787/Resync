@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import api from "../Api";
 import CalendarDay from "../components/CalendarDay";
 import ActionTooltip from "../components/ActionTooltip";
@@ -12,6 +12,8 @@ const ActionCalendar = () => {
   const [history, setHistory] = useState({});
   const [tooltip, setTooltip] = useState(null);
   const [currentDate, setCurrentDate] = useState(new Date());
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
 
   const year = currentDate.getFullYear();
   const month = currentDate.getMonth();
@@ -19,30 +21,44 @@ const ActionCalendar = () => {
   const daysInMonth = new Date(year, month + 1, 0).getDate();
   const firstDayOfMonth = new Date(year, month, 1).getDay();
 
-  useEffect(() => {
-    const fetchHistory = async () => {
-      try {
-        const res = await api.get("/actions/history");
-        const actions = res.data.data;
-        const grouped = {};
+  const fetchHistory = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const monthParam = `${year}-${String(month + 1).padStart(2, "0")}`;
+      const actions = [];
+      let page = 1;
+      let hasMore = true;
 
-        actions.forEach((action) => {
-          const d = new Date(
-            action.completedAt || action.startedAt || action.updatedAt
-          );
-          const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-          if (!grouped[date]) grouped[date] = [];
-          grouped[date].push(action);
-        });
-
-        setHistory(grouped);
-      } catch (error) {
-        console.error(error);
+      while (hasMore) {
+        const res = await api.get(`/actions/history?month=${monthParam}&page=${page}&limit=500`);
+        actions.push(...(res.data.data || []));
+        hasMore = Boolean(res.data.pagination?.hasMore);
+        page += 1;
       }
-    };
+      const grouped = {};
 
+      actions.forEach((action) => {
+        const rawDate = action.completedAt || action.startedAt || action.updatedAt;
+        if (!rawDate) return;
+        const d = new Date(rawDate);
+        if (Number.isNaN(d.getTime())) return;
+        const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+        if (!grouped[date]) grouped[date] = [];
+        grouped[date].push(action);
+      });
+
+      setHistory(grouped);
+    } catch (err) {
+      setError(err.response?.data?.message || "Failed to load action history");
+    } finally {
+      setLoading(false);
+    }
+  }, [year, month]);
+
+  useEffect(() => {
     fetchHistory();
-  }, []);
+  }, [fetchHistory]);
 
   const handleHover = (date, e) => {
     if (!history[date]) return;
@@ -56,8 +72,14 @@ const ActionCalendar = () => {
 
   const handleLeave = () => setTooltip(null);
 
-  const prevMonth = () => setCurrentDate(new Date(year, month - 1, 1));
-  const nextMonth = () => setCurrentDate(new Date(year, month + 1, 1));
+  const prevMonth = () => {
+    setTooltip(null);
+    setCurrentDate(new Date(year, month - 1, 1));
+  };
+  const nextMonth = () => {
+    setTooltip(null);
+    setCurrentDate(new Date(year, month + 1, 1));
+  };
 
   const days = [];
   for (let i = 0; i < firstDayOfMonth; i++) {
@@ -97,6 +119,19 @@ const ActionCalendar = () => {
           </Button>
         </div>
 
+        {error && (
+          <div className="mb-6 rounded-md bg-error text-white font-bold px-4 py-4 uppercase tracking-wide text-sm flex justify-between items-center">
+            <span>{error}</span>
+            <button
+              type="button"
+              onClick={fetchHistory}
+              className="ml-4 underline hover:text-white/80"
+            >
+              RETRY
+            </button>
+          </div>
+        )}
+
         {/* Weekdays */}
         <div className="grid grid-cols-7 mb-4 text-center font-bold uppercase tracking-widest text-foreground/50 border-b-2 border-border pb-4">
           {weekDays.map((day) => (
@@ -105,9 +140,15 @@ const ActionCalendar = () => {
         </div>
 
         {/* Calendar */}
-        <div className="grid grid-cols-7 gap-4">
-          {days}
-        </div>
+        {loading ? (
+          <div className="text-center py-12 text-foreground/50 font-bold uppercase tracking-widest animate-pulse">
+            Loading calendar…
+          </div>
+        ) : (
+          <div className="grid grid-cols-7 gap-4">
+            {days}
+          </div>
+        )}
       </Card>
 
       <ActionTooltip tooltip={tooltip} />

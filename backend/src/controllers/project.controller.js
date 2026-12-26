@@ -137,20 +137,32 @@ export const submitProject = async (req, res) => {
 export const getProjectHistory = async (req, res) => {
   try {
     const userId = req.user._id;
+    const page = Math.max(1, parseInt(req.query?.page, 10) || 1);
+    const limit = Math.min(50, Math.max(1, parseInt(req.query?.limit, 10) || 20));
+    const skip = (page - 1) * limit;
 
-    const submissions = await ProjectSubmission.find({
-      user: userId
-    })
-      .populate("step")
-      .sort({ createdAt: -1 });
+    const [submissions, total] = await Promise.all([
+      ProjectSubmission.find({ user: userId })
+        .populate("step")
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit),
+      ProjectSubmission.countDocuments({ user: userId })
+    ]);
 
     return res.status(200).json({
       success: true,
       message: "Project history fetched successfully",
+      pagination: {
+        page,
+        limit,
+        total,
+        hasMore: skip + submissions.length < total
+      },
       data: submissions.map(p => ({
         projectId: p._id,
-        stepName: p.step?.title,
-        stepType: p.step?.type,
+        stepName: p.step?.title || "Untitled Project",
+        stepType: p.step?.type || "project",
         repoLink: p.repoLink,
         description: p.description,
         approved: p.approved,
@@ -159,7 +171,7 @@ export const getProjectHistory = async (req, res) => {
     });
 
   } catch (error) {
-    console.error("Project controller error:", error);
+    console.error("Project controller error:", error?.message || error);
     return res.status(500).json({
       success: false,
       message: "Internal server error"

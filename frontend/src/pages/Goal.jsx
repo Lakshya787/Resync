@@ -22,6 +22,7 @@ export default function Goal() {
   const [activeGoal, setActiveGoal] = useState(null);
   const [loading, setLoading]       = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
+  const [loadError, setLoadError]   = useState(null);
   const [error, setError]           = useState(null);
  
   const [name, setName]             = useState("");
@@ -33,16 +34,27 @@ export default function Goal() {
   const actionLockRef               = useRef(false);
  
   const fetchData = useCallback(async () => {
+    setLoadError(null);
     setError(null);
     try {
       const [goalsRes, activeRes] = await Promise.all([
         api.get("/goal"),
         api.get("/goal/active"),
       ]);
-      setGoals(goalsRes.data.data ?? []);
+      const loadedGoals = goalsRes.data.data ?? [];
+      setGoals(loadedGoals);
       setActiveGoal(activeRes.data.data ?? null);
+      setGoalPaces((prev) => {
+        const next = { ...prev };
+        for (const g of loadedGoals) {
+          if (!next[g._id]) {
+            next[g._id] = g.pacePreference || "medium";
+          }
+        }
+        return next;
+      });
     } catch (err) {
-      setError(err.response?.data?.message || "Failed to load goals");
+      setLoadError(err.response?.data?.message || "Failed to load goals");
     } finally {
       setLoading(false);
     }
@@ -144,6 +156,17 @@ export default function Goal() {
  
   if (loading) {
     return <div className="text-foreground/50 font-bold uppercase tracking-widest animate-pulse">Loading goals…</div>;
+  }
+
+  if (loadError) {
+    return (
+      <Card variant="danger" bgColor="bg-background">
+        <p className="text-error font-bold mb-4">{loadError}</p>
+        <Button onClick={fetchData} variant="danger">
+          RETRY
+        </Button>
+      </Card>
+    );
   }
  
   return (

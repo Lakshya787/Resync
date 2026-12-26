@@ -78,6 +78,7 @@ export const createNextStepForUser = async (userId) => {
       goal: activeGoal.goal._id,
       status: "completed",
     })
+    .sort({ createdAt: 1 })
     .populate("step");
 
   const stepHistory = completedSteps
@@ -140,7 +141,10 @@ ${JSON.stringify(safeContext)}
     throw new ApiError(500, "AI response incomplete");
   }
 
-  const sequence = completedSteps.length + 1;
+  const highestStep = await LearningStep.findOne({ goal: activeGoal.goal._id })
+    .sort({ sequence: -1 })
+    .select("sequence");
+  const sequence = Math.max(completedSteps.length, highestStep?.sequence || 0) + 1;
   const estimatedDays = Math.max(1, Math.ceil(parsedHours / 2));
 
   const learningStep = await LearningStep.create({

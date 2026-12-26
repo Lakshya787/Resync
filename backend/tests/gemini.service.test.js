@@ -136,4 +136,78 @@ describe("gemini.service", () => {
     assert.equal(result, "recovered");
     assert.equal(attempts, 4);
   });
+
+  it("works cleanly when GEMINI_API_KEY_1 (backup key) is missing and uses only primary key", async () => {
+    process.env.GEMINI_API_KEY = "primary-only-key";
+    delete process.env.GEMINI_API_KEY_1;
+
+    const { generateAI: generateWithoutBackup } = await import(
+      `../src/services/gemini.service.js?no-backup=${Date.now()}`
+    );
+
+    const seenKeys = [];
+    const seenModels = [];
+    globalThis.fetch = async (url, opts = {}) => {
+      const apiKey = opts.headers?.["x-goog-api-key"] || opts.headers?.get?.("x-goog-api-key") || "";
+      const modelMatch = String(url).match(/models\/([^:]+)/);
+      seenKeys.push(apiKey);
+      seenModels.push(modelMatch?.[1] || "unknown");
+
+      // Fail first two models on primary key with 503, succeed on third
+      if (seenModels.length < 3) {
+        return new Response(
+          JSON.stringify({ error: { code: 503, message: "Temporary outage", status: "UNAVAILABLE" } }),
+          { status: 503, headers: { "Content-Type": "application/json" } }
+        );
+      }
+
+      return new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: "primary-only-ok" }] } }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    };
+
+    const result = await generateWithoutBackup("single key prompt", { maxRetries: 1 });
+    assert.equal(result, "primary-only-ok");
+    assert.equal(seenKeys.length, 3);
+    assert.equal(seenKeys.every((k) => k === "primary-only-key"), true);
+    assert.deepEqual(seenModels, [
+      "gemini-3.8-flash",
+      "gemini-3.5-flash-lite",
+      "gemini-3-flash-preview",
+    ]);
+  });
+
+  it("throws after every model across primary and fallback keys fails across retries", async () => {
+    process.env.GEMINI_API_KEY = "all-fail-primary";
+    process.env.GEMINI_API_KEY_1 = "all-fail-fallback";
+
+    const { generateAI: generateAllFail } = await import(
+      `../src/services/gemini.service.js?all-fail=${Date.now()}`
+    );
+
+    let callCount = 0;
+    globalThis.fetch = async () => {
+      callCount += 1;
+      return new Response(
+        JSON.stringify({
+          error: {
+            code: 429,
+            message: "All models overloaded. Please retry in 0.01s",
+            status: "RESOURCE_EXHAUSTED",
+          },
+        }),
+        { status: 429, headers: { "Content-Type": "application/json" } }
+      );
+    };
+
+    await assert.rejects(
+      () => generateAllFail("all fail prompt", { maxRetries: 2 }),
+      /All models overloaded/
+    );
+    // 3 models * 2 keys * 2 retries = 12 strategy calls
+    assert.equal(callCount, 12);
+  });
 });

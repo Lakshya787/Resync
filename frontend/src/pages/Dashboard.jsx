@@ -84,10 +84,10 @@ const Dashboard = () => {
         <Card bgColor="bg-background" className="flex flex-col items-center text-center">
           <p className="text-sm text-foreground/50 font-bold uppercase tracking-widest">Current Streak</p>
           <h2 className="text-4xl font-extrabold mt-2 text-primary">
-            {dashboard.streak}
+            {dashboard.streak ?? 0}
           </h2>
           <div className="mt-2 text-accent">
-            <StreakFire streak={dashboard.streak} />
+            <StreakFire streak={dashboard.streak ?? 0} />
           </div>
         </Card>
 

@@ -43,6 +43,7 @@ const projectSubmissionSchema = new mongoose.Schema(
 );
 
 projectSubmissionSchema.index({ user: 1, step: 1 }, { unique: true });
+projectSubmissionSchema.index({ user: 1, createdAt: -1 });
 
 export const ProjectSubmission = mongoose.model(
   "ProjectSubmission",

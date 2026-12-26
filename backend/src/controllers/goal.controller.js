@@ -216,20 +216,58 @@ const validateFallbackResources = (rawResources) => {
     .filter((r) => Boolean(r.url));
 };
 
+const pauseRunningActionsForSteps = async (userId, stepIds) => {
+  if (!Array.isArray(stepIds) || stepIds.length === 0) return;
+  const runningActions = await Action.find({
+    user: userId,
+    userActiveStep: { $in: stepIds },
+    status: "in-progress"
+  }).select("_id lastSessionStart");
+
+  const nowMs = Date.now();
+  await Promise.all(
+    runningActions.map((act) => {
+      const elapsedMs = act.lastSessionStart
+        ? Math.max(0, nowMs - new Date(act.lastSessionStart).getTime())
+        : 0;
+      const elapsedMinutes = Math.floor(elapsedMs / 60000);
+      return Action.findOneAndUpdate(
+        { _id: act._id, user: userId, status: "in-progress" },
+        {
+          $set: { status: "pending", lastSessionStart: null },
+          ...(elapsedMinutes > 0 ? { $inc: { totalTrackedMinutes: elapsedMinutes } } : {})
+        }
+      );
+    })
+  );
+};
+
 // 1️⃣ Get All Available Goals
 
 export const getGoals = async (req, res) => {
   try {
     const userId = req.user._id;
 
-    const goals = await Goal.find({
-      createdBy: userId
-    });
+    const [goals, userGoals] = await Promise.all([
+      Goal.find({ createdBy: userId }),
+      UserGoal.find({ user: userId }).select("goal pacePreference"),
+    ]);
+
+    const paceMap = new Map(
+      userGoals
+        .filter((ug) => ug.goal)
+        .map((ug) => [ug.goal.toString(), ug.pacePreference || "medium"])
+    );
+
+    const enrichedGoals = goals.map((g) => ({
+      ...g.toObject(),
+      pacePreference: paceMap.get(g._id.toString()) || "medium",
+    }));
 
     return res.status(200).json({
       success: true,
       message: "Goals fetched successfully",
-      data: goals
+      data: enrichedGoals
     });
 
   } catch (error) {
@@ -335,10 +373,7 @@ export const selectGoal = async (req, res) => {
       );
 
       if (pausedStepIds.length > 0) {
-        await Action.updateMany(
-          { user: userId, userActiveStep: { $in: pausedStepIds }, status: "in-progress" },
-          { status: "pending" }
-        );
+        await pauseRunningActionsForSteps(userId, pausedStepIds);
       }
     }
 
@@ -441,10 +476,7 @@ export const pauseGoal = async (req, res) => {
     );
 
     if (activeStepIds.length > 0) {
-      await Action.updateMany(
-        { user: userId, userActiveStep: { $in: activeStepIds }, status: "in-progress" },
-        { status: "pending" }
-      );
+      await pauseRunningActionsForSteps(userId, activeStepIds);
     }
 
     return res.status(200).json({

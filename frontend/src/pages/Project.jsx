@@ -25,25 +25,54 @@ export default function Project() {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [submittedSuccess, setSubmittedSuccess] = useState(false);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadError, setLoadError] = useState(null);
   const [error, setError] = useState(null);
   const submitLockRef = useRef(false);
 
   const isProjectStep = activeStep?.type === "project";
  
   const fetchData = useCallback(async () => {
+    setLoadError(null);
     try {
       const [historyRes, stepRes] = await Promise.all([
-        api.get("/project/history"),
+        api.get("/project/history?page=1&limit=20"),
         api.get("/step/active").catch(() => ({ data: { data: null } })),
       ]);
       setHistory(historyRes.data.data ?? []);
+      setPage(1);
+      setHasMore(Boolean(historyRes.data.pagination?.hasMore));
       setActiveStep(stepRes.data.data ?? null);
     } catch (err) {
-      setError(err.response?.data?.message || "Failed to load project history");
+      setLoadError(err.response?.data?.message || "Failed to load project history");
     } finally {
       setLoading(false);
     }
   }, []);
+
+  const loadMoreHistory = async () => {
+    if (loadingMore || !hasMore) return;
+    const nextPage = page + 1;
+    setLoadingMore(true);
+    setError(null);
+    try {
+      const res = await api.get(`/project/history?page=${nextPage}&limit=20`);
+      const nextItems = res.data.data ?? [];
+      setHistory((prev) => {
+        const seen = new Set(prev.map((item) => item.projectId));
+        const uniqueNew = nextItems.filter((item) => !seen.has(item.projectId));
+        return [...prev, ...uniqueNew];
+      });
+      setPage(nextPage);
+      setHasMore(Boolean(res.data.pagination?.hasMore));
+    } catch (err) {
+      setError(err.response?.data?.message || "Failed to load more projects");
+    } finally {
+      setLoadingMore(false);
+    }
+  };
  
   useEffect(() => {
     fetchData();
@@ -194,8 +223,17 @@ export default function Project() {
         {loading && (
           <p className="text-foreground/50 font-bold uppercase tracking-widest animate-pulse">Loading…</p>
         )}
+
+        {!loading && loadError && (
+          <div className="rounded-md bg-error/10 border-2 border-error px-4 py-4 flex items-center justify-between gap-4">
+            <p className="text-error font-bold text-sm">{loadError}</p>
+            <Button onClick={fetchData} variant="danger">
+              RETRY
+            </Button>
+          </div>
+        )}
  
-        {!loading && history.length === 0 && (
+        {!loading && !loadError && history.length === 0 && (
           <p className="text-foreground/60 font-medium">
             No projects submitted yet
           </p>
@@ -237,11 +275,26 @@ export default function Project() {
               )}
  
               <p className="text-xs text-foreground/40 mt-4 font-bold uppercase tracking-widest">
-                Submitted {new Date(p.submittedAt).toLocaleDateString()}
+                Submitted{" "}
+                {p.submittedAt && !Number.isNaN(new Date(p.submittedAt).getTime())
+                  ? new Date(p.submittedAt).toLocaleDateString()
+                  : "—"}
               </p>
             </div>
           ))}
         </div>
+
+        {!loading && !loadError && hasMore && (
+          <div className="mt-6 flex justify-center">
+            <Button
+              onClick={loadMoreHistory}
+              disabled={loadingMore}
+              variant="outline"
+            >
+              {loadingMore ? "LOADING…" : "LOAD MORE"}
+            </Button>
+          </div>
+        )}
       </Card>
  
     </div>

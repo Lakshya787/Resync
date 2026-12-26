@@ -28,14 +28,24 @@ export const getDashboard = async (req, res) => {
     }
     const nextLevelExp = expRequired(user.level);
 
-    /* ACTIVE GOAL */
+    /* CONCURRENT DASHBOARD COUNTS & ACTIVE GOAL */
 
-    const activeGoal = await UserGoal
-      .findOne({
+    const [activeGoal, totalGoals, completedStepsCount, projectCount] = await Promise.all([
+      UserGoal
+        .findOne({
+          user: userId,
+          status: "active"
+        })
+        .populate("goal"),
+      Goal.countDocuments({ createdBy: userId }),
+      UserActiveStep.countDocuments({
         user: userId,
-        status: "active"
+        status: "completed"
+      }),
+      ProjectSubmission.countDocuments({
+        user: userId
       })
-      .populate("goal");
+    ]);
 
     /* ACTIVE STEP */
 
@@ -66,9 +76,6 @@ export const getDashboard = async (req, res) => {
         })
         .populate("step");
     }
-
-    const totalGoals = await Goal.countDocuments({ createdBy: userId });
-
 
     /* CURRENT ACTION */
 
@@ -104,21 +111,6 @@ export const getDashboard = async (req, res) => {
       }
 
     }
-
-
-    /* COMPLETED STEPS */
-
-    const completedStepsCount = await UserActiveStep.countDocuments({
-      user: userId,
-      status: "completed"
-    });
-
-
-    /* PROJECT COUNT */
-
-    const projectCount = await ProjectSubmission.countDocuments({
-      user: userId
-    });
 
 
     return res.status(200).json({
