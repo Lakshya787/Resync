@@ -8,9 +8,9 @@ function XPBar({ current = 0, max = 1 }) {
   const percentage = Math.min(Math.max(current / Math.max(max, 1), 0), 1);
 
   return (
-    <div className="w-full h-3 bg-muted rounded-full overflow-hidden mt-3 border-2 border-background">
+    <div className="w-full h-2 bg-muted rounded-full overflow-hidden mt-2.5">
       <div
-        className="h-full bg-secondary transition-all duration-500"
+        className="h-full bg-secondary rounded-full transition-all duration-500"
         style={{ width: `${percentage * 100}%` }}
       />
     </div>
@@ -46,39 +46,40 @@ export default function UserStatus({ user: propUser }) {
 
   if (loading || !user) {
     return (
-      <div className="w-64 p-4 bg-background rounded-lg border-4 border-muted text-foreground/50 font-bold uppercase tracking-widest text-sm animate-pulse">
-        LOADING...
+      <div className="w-full sm:w-64 shrink-0 px-4 py-3 bg-background rounded-xl border border-border text-foreground/60 font-semibold text-xs uppercase tracking-wider animate-pulse">
+        Loading…
       </div>
     );
   }
 
   return (
-    <div className="w-64 p-4 bg-background rounded-lg border-4 border-foreground shadow-[4px_4px_0_0_#F3F4F6] hover:translate-x-[2px] hover:-translate-y-[2px] hover:shadow-[6px_6px_0_0_#3B82F6] transition-all cursor-default">
-      
+    <div className="w-full sm:w-64 shrink-0 px-4 py-3 bg-background rounded-xl border border-border shadow-xs">
       {/* User Row */}
-      <div className="flex items-center justify-between">
-        
-        <div className="flex items-center gap-4">
-          <div className="w-12 h-12 rounded-full bg-primary border-4 border-background -ml-6 shadow-none flex items-center justify-center text-white font-extrabold text-lg">
-            {(user.username?.[0] || "?").toUpperCase()}
-          </div>
-
-          <div>
-            <p className="text-base font-extrabold text-foreground uppercase tracking-tight">
-              {user.username}
-            </p>
-            <p className="text-xs font-bold text-foreground/60 uppercase tracking-widest mt-1">
-              LEVEL {user.level}
-            </p>
-          </div>
+      <div className="flex items-center gap-3 min-w-0">
+        <div
+          aria-hidden="true"
+          className="w-9 h-9 rounded-full bg-primary/10 border border-primary/25 text-primary flex items-center justify-center font-bold text-sm shrink-0"
+        >
+          {(user.username?.[0] || "?").toUpperCase()}
         </div>
 
+        <div className="min-w-0 flex-1">
+          <p
+            className="text-sm font-bold text-foreground truncate"
+            title={user.username}
+          >
+            {user.username}
+          </p>
+          <p className="text-xs font-medium text-foreground/70">
+            Level {user.level}
+          </p>
+        </div>
       </div>
 
       {/* XP */}
       <XPBar current={user.exp} max={user.nextLevelExp} />
 
-      <p className="text-xs font-bold text-foreground/50 uppercase tracking-widest mt-2 text-right">
+      <p className="text-xs font-medium text-foreground/70 mt-1.5 text-right tabular-nums">
         {user.exp} / {user.nextLevelExp} XP
       </p>
     </div>
