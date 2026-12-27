@@ -9,15 +9,15 @@ export default function Card({
   className = "",
   bgColor = "bg-background",
 }) {
-  const baseStyle = `${bgColor} rounded-lg p-6 transition-all duration-200`;
+  const baseStyle = `${bgColor} rounded-xl p-5 transition-all duration-200`;
   const hoverStyle = onClick
-    ? "cursor-pointer hover:scale-[1.02] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+    ? "cursor-pointer hover:-translate-y-0.5 hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
     : "";
 
   const variants = {
-    default: "",
-    active: "border-4 border-primary",
-    danger: "border-4 border-error",
+    default: "border border-border",
+    active: "border-2 border-primary",
+    danger: "border-2 border-error",
   };
   const variantClass = variants[variant] || variants.default;
 

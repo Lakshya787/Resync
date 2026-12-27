@@ -67,75 +67,89 @@ const Dashboard = () => {
     );
   }
 
+  const streakCount = dashboard.streak ?? 0;
+
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       {/* Welcome */}
-      <div className="bg-primary text-white p-8 rounded-lg">
-        <h1 className="text-4xl font-extrabold uppercase tracking-tight mb-2">
-          Welcome Back, {dashboard?.username || "User"}
+      <div className="bg-primary text-white px-5 py-4 sm:px-6 sm:py-5 rounded-xl shadow-xs">
+        <h1 className="text-xl sm:text-2xl font-bold tracking-tight break-words [overflow-wrap:anywhere]">
+          Welcome back, {dashboard?.username || "User"}
         </h1>
-        <p className="text-white/80 font-medium text-lg">
+        <p className="text-white/90 text-sm mt-1">
           Stay consistent. Execution beats motivation.
         </p>
       </div>
 
       {/* Stats */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
-        <Card bgColor="bg-background" className="flex flex-col items-center text-center">
-          <p className="text-sm text-foreground/50 font-bold uppercase tracking-widest">Current Streak</p>
-          <h2 className="text-4xl font-extrabold mt-2 text-primary">
-            {dashboard.streak ?? 0}
-          </h2>
-          <div className="mt-2 text-accent">
-            <StreakFire streak={dashboard.streak ?? 0} />
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <Card bgColor="bg-background" className="h-full flex flex-col justify-between p-4 sm:p-5">
+          <p className="text-xs font-semibold uppercase tracking-wider text-foreground/70">
+            Current Streak
+          </p>
+          <div className="mt-2 flex items-center gap-2">
+            <h2 className="text-2xl sm:text-3xl font-extrabold text-primary tabular-nums">
+              {streakCount}
+            </h2>
+            <StreakFire streak={streakCount} compact showLabel={false} />
           </div>
         </Card>
 
-        <Card bgColor="bg-background" className="text-center">
-          <p className="text-sm text-foreground/50 font-bold uppercase tracking-widest">Completed</p>
-          <h2 className="text-4xl font-extrabold mt-2 text-secondary">
-            {dashboard.completedSteps}
+        <Card bgColor="bg-background" className="h-full flex flex-col justify-between p-4 sm:p-5">
+          <p className="text-xs font-semibold uppercase tracking-wider text-foreground/70">
+            Completed Steps
+          </p>
+          <h2 className="text-2xl sm:text-3xl font-extrabold mt-2 text-secondary tabular-nums">
+            {dashboard.completedSteps ?? 0}
           </h2>
         </Card>
 
-        <Card bgColor="bg-background" className="text-center">
-          <p className="text-sm text-foreground/50 font-bold uppercase tracking-widest">Projects</p>
-          <h2 className="text-4xl font-extrabold mt-2 text-accent">
-            {dashboard.projectCount}
+        <Card bgColor="bg-background" className="h-full flex flex-col justify-between p-4 sm:p-5">
+          <p className="text-xs font-semibold uppercase tracking-wider text-foreground/70">
+            Projects
+          </p>
+          <h2 className="text-2xl sm:text-3xl font-extrabold mt-2 text-accent tabular-nums">
+            {dashboard.projectCount ?? 0}
           </h2>
         </Card>
 
-        <Card bgColor="bg-background" className="text-center">
-          <p className="text-sm text-foreground/50 font-bold uppercase tracking-widest">Pace</p>
-          <h2 className="text-2xl font-extrabold mt-2 text-foreground capitalize">
+        <Card bgColor="bg-background" className="h-full flex flex-col justify-between p-4 sm:p-5">
+          <p className="text-xs font-semibold uppercase tracking-wider text-foreground/70">
+            Pace
+          </p>
+          <h2 className="text-xl sm:text-2xl font-bold mt-2 text-foreground capitalize">
             {dashboard.pacePreference || "—"}
           </h2>
         </Card>
       </div>
 
       {/* Goal Section */}
-      <Card bgColor="bg-background">
-        <h2 className="text-xl font-extrabold mb-6 uppercase tracking-tight">Active Goal</h2>
+      <Card bgColor="bg-background" className="p-5 sm:p-6 space-y-5">
+        <div>
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-foreground/70 mb-1.5">
+            Active Goal
+          </h2>
 
-        {dashboard.activeGoal ? (
-          <p className="text-primary font-bold text-2xl mb-6">
-            {dashboard.activeGoal}
-          </p>
-        ) : (
-          <p className="text-foreground/60 mb-6 font-medium">No active goal</p>
-        )}
+          {dashboard.activeGoal ? (
+            <p className="text-primary font-bold text-lg sm:text-xl break-words">
+              {dashboard.activeGoal}
+            </p>
+          ) : (
+            <p className="text-foreground/70 text-sm">No active goal</p>
+          )}
+        </div>
 
         {/* Active Step */}
         {dashboard.activeStep && (
-          <div className="bg-muted rounded-lg p-6 mb-8 border-l-4 border-secondary">
-            <h3 className="font-extrabold text-xl mb-2 tracking-tight">
+          <div className="bg-muted/60 border border-border border-l-4 border-l-secondary rounded-xl p-4">
+            <h3 className="font-bold text-base sm:text-lg tracking-tight text-foreground break-words">
               {dashboard.activeStep.title}
             </h3>
-            <p className="text-sm text-foreground/60 font-bold uppercase tracking-widest mb-2">
-              Type: {dashboard.activeStep.type}
+            <p className="text-xs text-foreground/70 font-semibold uppercase tracking-wider mt-1.5">
+              Type: {dashboard.activeStep.type || "—"}
             </p>
             {dashboard.activeStep.deadline && !isNaN(new Date(dashboard.activeStep.deadline)) && (
-              <p className="text-sm text-secondary font-bold uppercase tracking-wide">
+              <p className="text-xs text-secondary font-semibold uppercase tracking-wider mt-1">
                 Deadline: {new Date(dashboard.activeStep.deadline).toLocaleDateString()}
               </p>
             )}
@@ -144,24 +158,26 @@ const Dashboard = () => {
 
         {/* Current Action */}
         <div>
-          <h3 className="text-xl font-extrabold mb-4 uppercase tracking-tight">Current Action</h3>
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-foreground/70 mb-2">
+            Current Action
+          </h3>
 
           {dashboard.currentAction ? (
-            <div className="bg-primary/10 border-4 border-primary rounded-lg p-6">
-              <p className="font-extrabold text-primary text-lg">
+            <div className="bg-primary/5 border border-primary/25 rounded-xl p-4">
+              <p className="font-bold text-primary text-base break-words">
                 {dashboard.currentAction.title}
               </p>
               {dashboard.currentAction.description && (
-                <p className="text-sm text-foreground/80 mt-2 font-medium">
+                <p className="text-sm text-foreground/80 mt-1.5 break-words">
                   {dashboard.currentAction.description}
                 </p>
               )}
-              <p className="text-xs text-foreground/50 mt-4 font-bold uppercase tracking-widest">
+              <p className="text-xs text-foreground/65 mt-3 font-semibold uppercase tracking-wider">
                 Step Action #{dashboard.currentAction.sequence}
               </p>
             </div>
           ) : (
-            <p className="text-foreground/50 font-medium">No pending actions</p>
+            <p className="text-foreground/70 text-sm">No pending actions</p>
           )}
         </div>
       </Card>

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Outlet, useNavigate, useLocation } from "react-router-dom";
 import Sidebar from "../components/Sidebar";
-import Footer from "../components/Footer";
 import UserStatus from "../components/UserStatus";
 import MascotWidget from "../components/MascotWidget";
 import Button from "../components/Button";
@@ -113,13 +112,13 @@ export default function DashboardLayout() {
   }
 
   return (
-    <div className="flex flex-col md:flex-row h-screen bg-background text-foreground">
+    <div className="flex flex-col md:flex-row h-screen overflow-x-hidden bg-background text-foreground">
       <Sidebar />
 
       <div className="flex flex-col flex-1 overflow-hidden min-w-0">
-        <main className="flex-1 overflow-y-auto p-4 sm:p-6 md:p-8 space-y-6 md:space-y-8 bg-muted/50 md:rounded-tl-3xl border-t-2 md:border-l-2 border-border">
+        <main className="flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-6 md:p-8 space-y-6 bg-muted/40 border-t md:border-t-0 md:border-l border-border">
           {/* Global User Status & Mascot */}
-          <div className="flex flex-col sm:flex-row justify-between items-start gap-4 w-full">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 w-full">
             {dashboard ? <MascotWidget dashboard={dashboard} /> : <div />}
             {dashboard && <UserStatus user={dashboard} />}
           </div>
@@ -128,8 +127,6 @@ export default function DashboardLayout() {
           <Outlet context={{ dashboard, refreshDashboard }} />
 
         </main>
-
-        <Footer />
       </div>
     </div>
   );

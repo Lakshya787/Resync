@@ -36,13 +36,13 @@ export default function Sidebar() {
   };
 
   const base =
-    "flex items-center gap-3 rounded-md px-3 py-3 text-sm font-semibold transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary";
+    "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary";
 
   const active =
-    "bg-primary text-white scale-[1.02]";
+    "bg-primary text-white shadow-xs";
 
   const inactive =
-    "text-foreground/70 hover:text-foreground hover:bg-muted";
+    "text-foreground/75 hover:text-foreground hover:bg-muted";
 
   const navItems = [
     { name: "Dashboard", path: "/home", icon: LayoutDashboard },
@@ -67,10 +67,10 @@ export default function Sidebar() {
   return (
     <>
       {/* MOBILE TOP BAR */}
-      <div className="flex md:hidden items-center justify-between px-4 py-3 border-b-2 border-border bg-background shrink-0">
-        <div className="flex items-center gap-2">
-          <img src="/Icon.png" alt="Resync" className="w-8 h-8" />
-          <span className="text-lg font-bold text-foreground uppercase tracking-wider">
+      <div className="flex md:hidden items-center justify-between px-4 py-3 border-b border-border bg-background shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <img src="/Icon.png" alt="Resync" className="w-7 h-7 shrink-0" />
+          <span className="text-base font-bold text-foreground uppercase tracking-wider truncate">
             Resync
           </span>
         </div>
@@ -98,20 +98,20 @@ export default function Sidebar() {
       {/* SIDEBAR / MOBILE DRAWER */}
       <aside
         aria-label="Sidebar navigation"
-        className={`fixed inset-y-0 left-0 z-40 w-64 md:static ${
+        className={`fixed inset-y-0 left-0 z-40 h-dvh md:h-screen w-64 shrink-0 overflow-hidden md:static ${
           expanded ? "md:w-64" : "md:w-20"
         } ${
           mobileOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0"
-        } bg-background border-r-2 border-border p-4 flex flex-col transition-all duration-300`}
+        } bg-background border-r border-border p-4 flex flex-col transition-all duration-300`}
       >
 
         {/* HEADER */}
-        <div className="flex items-center justify-between mb-8">
+        <div className="flex items-center justify-between mb-6 shrink-0">
 
           {showLabels && (
-            <div className="flex items-center gap-2">
-              <img src="/Icon.png" alt="Resync" className="w-8 h-8" />
-              <span className="text-lg font-bold text-foreground uppercase tracking-wider">
+            <div className="flex items-center gap-2 min-w-0">
+              <img src="/Icon.png" alt="Resync" className="w-8 h-8 shrink-0" />
+              <span className="text-lg font-bold text-foreground uppercase tracking-wider truncate">
                 Resync
               </span>
             </div>
@@ -139,7 +139,7 @@ export default function Sidebar() {
         </div>
 
         {/* NAVIGATION */}
-        <nav aria-label="Main menu" className="flex-1 space-y-2 overflow-y-auto">
+        <nav aria-label="Main menu" className="flex-1 min-h-0 space-y-1 overflow-y-auto overflow-x-hidden">
 
           {navItems.map((item) => {
 
@@ -169,13 +169,13 @@ export default function Sidebar() {
         </nav>
 
         {/* FOOTER */}
-        <div className="pt-4 border-t-2 border-border flex flex-col gap-2">
+        <div className="pt-3 mt-3 border-t border-border shrink-0 flex flex-col gap-1">
           <button
             type="button"
             onClick={toggleTheme}
             aria-label={themeLabel}
             title={!showLabels ? themeLabel : undefined}
-            className={`w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm font-semibold transition-all duration-200 text-foreground/70 hover:text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${showLabels ? "justify-start" : "justify-center"}`}
+            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold transition-colors duration-150 text-foreground/75 hover:text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${showLabels ? "justify-start" : "justify-center"}`}
           >
             {isDark ? <Sun size={20} strokeWidth={2.5} aria-hidden="true" /> : <Moon size={20} strokeWidth={2.5} aria-hidden="true" />}
             {showLabels && <span>{themeLabel}</span>}
@@ -194,7 +194,7 @@ export default function Sidebar() {
               clearCsrfToken();
               window.location.href = "/login";
             }}
-            className={`w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm font-semibold text-error/80 hover:text-error hover:bg-error/10 transition-all duration-200 uppercase tracking-widest focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error ${showLabels ? "justify-start" : "justify-center"}`}
+            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-error hover:bg-error/10 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error ${showLabels ? "justify-start" : "justify-center"}`}
           >
             <LogOut size={20} strokeWidth={2.5} aria-hidden="true" />
             {showLabels && <span>Logout</span>}

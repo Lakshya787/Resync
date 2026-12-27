@@ -59,8 +59,11 @@ export default function MascotWidget({ dashboard }) {
   }, [dashboard]);
 
   return (
-    <div className="flex items-center gap-4">
-      <div className="w-16 h-16 shrink-0 bg-background rounded-full border-4 border-primary p-1 shadow-md">
+    <div className="flex items-center gap-3 min-w-0 flex-1">
+      <div
+        aria-hidden="true"
+        className="w-12 h-12 shrink-0 bg-background rounded-full border border-border p-1 shadow-xs"
+      >
         <DotLottieReact
           src={TalkingM}
           loop
@@ -68,10 +71,7 @@ export default function MascotWidget({ dashboard }) {
           className="w-full h-full object-contain"
         />
       </div>
-      <div className="relative bg-background p-4 rounded-2xl border-4 border-primary text-sm font-extrabold text-foreground shadow-[4px_4px_0_0_#3B82F6] max-w-sm">
-        {/* Little triangle for speech bubble */}
-        <div className="absolute top-1/2 -left-4 -translate-y-1/2 w-0 h-0 border-y-[10px] border-y-transparent border-r-[12px] border-r-primary"></div>
-        <div className="absolute top-1/2 -left-2 -translate-y-1/2 w-0 h-0 border-y-[8px] border-y-transparent border-r-[10px] border-r-background"></div>
+      <div className="relative bg-background px-4 py-3 rounded-xl border border-border text-sm font-medium text-foreground shadow-xs max-w-md min-w-0 break-words">
         {dialogue}
       </div>
     </div>
