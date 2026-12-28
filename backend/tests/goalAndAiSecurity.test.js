@@ -170,7 +170,8 @@ describe("Goal Gemini Resource Sanitization & Cleanup", () => {
                           title: "Safe YouTube Search",
                           search_query: "node security express cookies",
                           description: "Legit tutorial search",
-                          channel: "YouTube Search",
+                          channel: "Invented Channel",
+                          duration: "45:00",
                         },
                       ],
                     }),
@@ -224,9 +225,15 @@ describe("Goal Gemini Resource Sanitization & Cleanup", () => {
       json.data.resources[1].url,
       "https://www.youtube.com/results?search_query=node+security+express+cookies"
     );
+    assert.equal(json.data.resources[0].channel, undefined);
+    assert.equal(json.data.resources[0].duration, undefined);
+    assert.equal(json.data.resources[1].channel, undefined);
+    assert.equal(json.data.resources[1].duration, undefined);
 
     const savedGoal = await Goal.findById(json.data.goal.goalId);
     assert.equal(savedGoal.resources.length, 2);
+    assert.equal(savedGoal.resources[1].channel, undefined);
+    assert.equal(savedGoal.resources[1].duration, undefined);
     assert.equal(savedGoal.roadmap.length, 1);
     assert.deepEqual(savedGoal.roadmap[0].video_urls, []);
   });

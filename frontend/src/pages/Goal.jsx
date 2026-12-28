@@ -211,6 +211,19 @@ export default function Goal() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {activeGoal.goal.resources.map((video, idx) => {
               const safeUrl = isValidHttpUrl(video?.url) ? video.url.trim() : null;
+              let isSearchLink = false;
+              if (safeUrl) {
+                try {
+                  const parsed = new URL(safeUrl);
+                  isSearchLink =
+                    (parsed.hostname === "www.youtube.com" ||
+                      parsed.hostname === "youtube.com" ||
+                      parsed.hostname === "m.youtube.com") &&
+                    parsed.pathname === "/results";
+                } catch {
+                  isSearchLink = false;
+                }
+              }
               const CardWrapper = safeUrl ? "a" : "div";
               const linkProps = safeUrl
                 ? { href: safeUrl, target: "_blank", rel: "noopener noreferrer" }
@@ -228,15 +241,23 @@ export default function Goal() {
                       <p className="text-sm text-foreground/70 mt-2 line-clamp-2">{video.description}</p>
                     </div>
                     <div className="flex flex-wrap gap-2 mt-auto pt-2">
-                      {video.channel && (
+                      {isSearchLink ? (
                         <span className="text-xs font-bold uppercase py-1 px-2 border border-border bg-background rounded-full">
-                          {video.channel}
+                          Search on YouTube
                         </span>
-                      )}
-                      {video.duration && (
-                        <span className="text-xs font-bold uppercase py-1 px-2 border border-border rounded-full">
-                          {video.duration}
-                        </span>
+                      ) : (
+                        <>
+                          {video.channel && (
+                            <span className="text-xs font-bold uppercase py-1 px-2 border border-border bg-background rounded-full">
+                              {video.channel}
+                            </span>
+                          )}
+                          {video.duration && (
+                            <span className="text-xs font-bold uppercase py-1 px-2 border border-border rounded-full">
+                              {video.duration}
+                            </span>
+                          )}
+                        </>
                       )}
                       {video.difficulty_level && (
                         <span className="text-xs font-bold uppercase py-1 px-2 bg-primary/10 text-primary rounded-full">

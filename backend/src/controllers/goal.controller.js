@@ -59,8 +59,6 @@ Return ONLY valid JSON matching:
       "title": "...",
       "search_query": "short youtube search query",
       "description": "...",
-      "channel": "YouTube Search",
-      "duration": "Various",
       "difficulty_level": "beginner",
       "reason": "Top search recommendation",
       "key_concepts": ["concept1"]
@@ -129,8 +127,6 @@ const validateFallbackResources = (rawResources) => {
       title: r.title.trim().slice(0, 200),
       url: buildYoutubeSearchUrl(extractYoutubeSearchQuery(r)),
       description: typeof r.description === "string" ? r.description.trim().slice(0, 500) : "",
-      channel: typeof r.channel === "string" ? r.channel.trim().slice(0, 100) : "YouTube Search",
-      duration: typeof r.duration === "string" ? r.duration.trim().slice(0, 50) : "Various",
       difficulty_level: typeof r.difficulty_level === "string" ? r.difficulty_level.trim().slice(0, 50) : "beginner",
       reason: typeof r.reason === "string" ? r.reason.trim().slice(0, 300) : "",
       key_concepts: Array.isArray(r.key_concepts)
