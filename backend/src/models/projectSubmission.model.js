@@ -34,10 +34,6 @@ const projectSubmissionSchema = new mongoose.Schema(
       trim: true,
       maxlength: 2000,
     },
-    approved: {
-      type: Boolean,
-      default: true, // MVP: self-approved
-    },
   },
   { timestamps: true }
 );

@@ -29,11 +29,6 @@ const actionSchema = new mongoose.Schema(
     type: String
   },
 
-  skill: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: "Skill"
-  },
-
   difficultyLevel: {
     type: Number,
     min: 1,

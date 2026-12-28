@@ -134,3 +134,10 @@ __pycache__/
 # Sensitive files
 login.txt
 frontend/login.txt
+
+# Local notes and editor config
+audit/
+future.txt
+module.txt
+modules.md
+.vscode/

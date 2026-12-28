@@ -35,7 +35,6 @@ Resync is an AI learning platform built on Gemini. You set a goal, and it genera
 | Weak-topic tracking | Wrong answers are grouped by topic; a mascot widget shows your current weak spots |
 | Gamification | EXP with a streak multiplier (up to 2×), levels on a growing curve, daily streaks |
 | Accounts | Email verification, password reset, settings |
-| Desktop app | Electron wrapper around the web app |
 
 ---
 
@@ -44,13 +43,11 @@ Resync is an AI learning platform built on Gemini. You set a goal, and it genera
 ```mermaid
 flowchart LR
     U[React app<br/>Vercel] -->|/api/v1| B[Express API]
-    D[Electron<br/>desktop app] --> U
     B --> M[(MongoDB)]
     B --> G[Gemini<br/>model + key fallback]
     B --> P[Python transcript<br/>extractor]
     P --> Y[YouTube transcripts]
     P --> M
-    B --> R[Python recommendation<br/>service]
 ```
 
 ### The VideoStudy loop
@@ -89,7 +86,6 @@ flowchart TD
 | Transcripts | Python, `youtube-transcript-api`, MongoDB cache |
 | Email | Brevo |
 | Database | MongoDB |
-| Desktop | Electron, electron-builder |
 | Hosting | Vercel (frontend) |
 
 ---
@@ -111,7 +107,6 @@ resync/
 │       ├── middlewares/ # auth, CSRF, rate limiting
 │       ├── models/      # Mongoose schemas
 │       └── python/      # transcript extractor
-└── desktop/             # Electron wrapper
 ```
 
 ---
@@ -158,14 +153,6 @@ npm run dev
 ```
 
 Open `http://localhost:5173`.
-
-### Desktop (optional)
-
-```bash
-cd desktop
-npm install
-npm start
-```
 
 ---
 
