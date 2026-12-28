@@ -539,7 +539,10 @@ def _fetch_segments_via_official_api(video_id: str) -> Tuple[list, str]:
     try:
         transcript_list = _yta.list(video_id)
     except (IpBlocked, RequestBlocked):
-        print("[YT-API] ❌ IP/Request blocked — add cookies.txt to bypass", file=sys.stderr)
+        if session:
+            print("[YT-API] ❌ IP/Request blocked (cookies loaded; refresh cookies.txt or use Supadata)", file=sys.stderr)
+        else:
+            print("[YT-API] ❌ IP/Request blocked — add cookies.txt to bypass", file=sys.stderr)
         return [], "blocked"
     except TranscriptsDisabled:
         print("[YT-API] Transcripts disabled for this video", file=sys.stderr)

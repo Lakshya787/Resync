@@ -201,7 +201,9 @@ export const extractTranscript = async (req, res) => {
       if (result.error) {
         const httpStatus = CODE_TO_STATUS[result.code] || 404;
         const clientMessage =
-          httpStatus >= 500 ? "Failed to extract transcript" : result.error;
+          httpStatus >= 500 && result.code !== "IP_BLOCKED"
+            ? "Failed to extract transcript"
+            : result.error;
         return res.status(httpStatus).json({
           success: false,
           code: result.code || undefined,

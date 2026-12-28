@@ -280,4 +280,56 @@ describe("Quiz generation, server-side grading, and replay prevention (MongoMemo
     const storedCount = await QuizResult.countDocuments({ userId: auth.user._id.toString() });
     assert.equal(storedCount, 1);
   });
+
+  it("sends responseSchema to Gemini on /quiz/generate and returns 502 when Zod validation rejects malformed quiz output", async () => {
+    const auth = await makeAuthCookies();
+    let capturedGenerationConfig = null;
+
+    globalThis.fetch = async (url, opts) => {
+      if (String(url).includes("generativelanguage.googleapis.com")) {
+        capturedGenerationConfig = JSON.parse(opts.body).generationConfig;
+        return new Response(
+          JSON.stringify({
+            candidates: [{
+              content: {
+                parts: [{
+                  text: JSON.stringify([
+                    {
+                      id: "q1",
+                      question: "Valid question?",
+                      options: ["A", "B", "C", "D"],
+                      answer: "NOT_IN_OPTIONS",
+                      topic: "Testing",
+                      explanation: "Mismatch should fail Zod refine.",
+                    },
+                  ]),
+                }],
+              },
+            }],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return origFetch(url, opts);
+    };
+
+    const res = await fetch(`${baseUrl}/quiz/generate`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: auth.cookieHeader,
+        "X-CSRF-Token": auth.csrfToken,
+      },
+      body: JSON.stringify({
+        transcript: "Transcript content verifying Gemini responseSchema and Zod check.",
+        difficulty: "Medium",
+      }),
+    });
+
+    assert.equal(capturedGenerationConfig?.responseMimeType, "application/json");
+    assert.equal(capturedGenerationConfig?.responseSchema?.type, "ARRAY");
+    assert.equal(res.status, 502);
+    const json = await res.json();
+    assert.equal(json.message, "AI returned malformed quiz format");
+  });
 });

@@ -1,6 +1,15 @@
 import crypto from "crypto";
 import mongoose from "mongoose";
-import { generateAI, parseGeminiJSON, sanitizePromptInput } from "../services/gemini.service.js";
+import {
+  AIOutputError,
+  generateAI,
+  generateStructuredAI,
+  sanitizePromptInput,
+} from "../services/gemini.service.js";
+import {
+  QuizQuestionsResponseSchema,
+  QuizQuestionsZodSchema,
+} from "../schemas/ai.schemas.js";
 import {
   generateQuizPrompt,
   weaknessAnalysisPrompt,
@@ -63,35 +72,6 @@ const unsealQuizSession = (token) => {
   }
 };
 
-const validateQuizQuestions = (raw) => {
-  if (!Array.isArray(raw) || raw.length === 0) return null;
-
-  const validated = [];
-  for (let i = 0; i < raw.length && validated.length < 10; i++) {
-    const item = raw[i];
-    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
-
-    const question = typeof item.question === "string" ? item.question.trim() : "";
-    const options = Array.isArray(item.options)
-      ? item.options.filter((opt) => typeof opt === "string" && opt.trim()).map((opt) => opt.trim())
-      : [];
-    const answer = typeof item.answer === "string" ? item.answer.trim() : "";
-    if (!question || options.length < 2 || !options.includes(answer)) {
-      continue;
-    }
-
-    validated.push({
-      id: typeof item.id === "string" || typeof item.id === "number" ? String(item.id) : String(i + 1),
-      question,
-      options,
-      answer,
-      topic: typeof item.topic === "string" && item.topic.trim() ? item.topic.trim().slice(0, 60) : "General",
-      explanation: typeof item.explanation === "string" ? item.explanation.trim() : "",
-    });
-  }
-
-  return validated.length > 0 ? validated : null;
-};
 
 export const generateQuiz = async (req, res) => {
   try {
@@ -111,21 +91,24 @@ export const generateQuiz = async (req, res) => {
     }
 
     const prompt = generateQuizPrompt(transcript, normalizedDifficulty);
-    const aiResponseText = await generateAI(prompt, {
-      systemInstruction: QUIZ_SYSTEM_INSTRUCTION,
-      responseMimeType: "application/json",
-    });
-
-    let parsedQuestions;
+    let fullQuestions;
     try {
-      parsedQuestions = parseGeminiJSON(aiResponseText);
-    } catch {
-      return res.status(502).json({ success: false, message: "AI returned invalid quiz JSON" });
-    }
-
-    const fullQuestions = validateQuizQuestions(parsedQuestions);
-    if (!fullQuestions) {
-      return res.status(502).json({ success: false, message: "AI returned malformed quiz format" });
+      fullQuestions = await generateStructuredAI(prompt, {
+        systemInstruction: QUIZ_SYSTEM_INSTRUCTION,
+        responseSchema: QuizQuestionsResponseSchema,
+        zodSchema: QuizQuestionsZodSchema,
+      });
+    } catch (err) {
+      if (err instanceof AIOutputError) {
+        return res.status(502).json({
+          success: false,
+          message:
+            err.code === "AI_INVALID_JSON"
+              ? "AI returned invalid quiz JSON"
+              : "AI returned malformed quiz format",
+        });
+      }
+      throw err;
     }
 
     const quizToken = sealQuizSession({

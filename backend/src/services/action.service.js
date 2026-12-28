@@ -1,8 +1,31 @@
 import { Action } from "../models/action.model.js";
 import { UserActiveStep } from "../models/userActiveStep.model.js";
 import { UserGoal } from "../models/userGoal.model.js";
-import { generateAI, parseGeminiJSON, sanitizePromptInput } from "./gemini.service.js";
+import {
+  AIOutputError,
+  generateStructuredAI,
+  sanitizePromptInput,
+} from "./gemini.service.js";
+import {
+  DailyActionResponseSchema,
+  DailyActionZodSchema,
+} from "../schemas/ai.schemas.js";
 import { QuizResult } from "../models/QuizResult.js";
+
+const generateDailyActionContent = async (prompt, systemInstruction) => {
+  try {
+    return await generateStructuredAI(prompt, {
+      systemInstruction,
+      responseSchema: DailyActionResponseSchema,
+      zodSchema: DailyActionZodSchema,
+    });
+  } catch (err) {
+    if (err instanceof AIOutputError) {
+      throw new Error(err.code === "AI_INVALID_JSON" ? "Invalid AI JSON" : "AI action incomplete");
+    }
+    throw err;
+  }
+};
 
 const FIRST_ACTION_SYSTEM_INSTRUCTION = `
 You are an expert learning coach generating structured daily tasks.
@@ -67,36 +90,10 @@ ${JSON.stringify(firstActionContext)}
 </action_context>
 `.trim();
 
-  const aiRaw = await generateAI(prompt, {
-    systemInstruction: FIRST_ACTION_SYSTEM_INSTRUCTION,
-    responseMimeType: "application/json",
-  });
-
-  let parsed;
-
-  try {
-    parsed = parseGeminiJSON(aiRaw);
-  } catch {
-    throw new Error("Invalid AI JSON");
-  }
-
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new Error("Invalid AI JSON");
-  }
-
-  const rawTitle = parsed.title;
-  const rawDescription = parsed.description;
-
-  if (typeof rawTitle !== "string" || !rawTitle.trim()) {
-    throw new Error("AI action incomplete");
-  }
-
-  if (rawDescription !== undefined && typeof rawDescription !== "string") {
-    throw new Error("AI action incomplete");
-  }
-
-  const title = rawTitle.trim();
-  const description = typeof rawDescription === "string" ? rawDescription.trim() : "";
+  const { title, description } = await generateDailyActionContent(
+    prompt,
+    FIRST_ACTION_SYSTEM_INSTRUCTION
+  );
 
   const action = await Action.create({
     user: activeStep.user,
@@ -182,36 +179,10 @@ ${JSON.stringify(nextActionContext)}
 </action_context>
 `.trim();
 
-  const aiRaw = await generateAI(nextActionPrompt, {
-    systemInstruction: NEXT_ACTION_SYSTEM_INSTRUCTION,
-    responseMimeType: "application/json",
-  });
-
-  let parsed;
-
-  try {
-    parsed = parseGeminiJSON(aiRaw);
-  } catch {
-    throw new Error("Invalid AI JSON");
-  }
-
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new Error("Invalid AI JSON");
-  }
-
-  const rawTitle = parsed.title;
-  const rawDescription = parsed.description;
-
-  if (typeof rawTitle !== "string" || !rawTitle.trim()) {
-    throw new Error("AI action incomplete");
-  }
-
-  if (rawDescription !== undefined && typeof rawDescription !== "string") {
-    throw new Error("AI action incomplete");
-  }
-
-  const title = rawTitle.trim();
-  const description = typeof rawDescription === "string" ? rawDescription.trim() : "";
+  const { title, description } = await generateDailyActionContent(
+    nextActionPrompt,
+    NEXT_ACTION_SYSTEM_INSTRUCTION
+  );
 
   let estimatedMinutes = previousActions[0]?.estimatedMinutes;
   if (!estimatedMinutes) {

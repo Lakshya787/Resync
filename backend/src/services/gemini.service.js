@@ -78,10 +78,13 @@ export const generateAI = async (prompt, optionsOrRetries = 3) => {
     typeof opts.systemInstruction === "string" && opts.systemInstruction.trim()
       ? opts.systemInstruction.trim()
       : undefined;
+  const responseSchema = opts.responseSchema || undefined;
   const responseMimeType =
     typeof opts.responseMimeType === "string" && opts.responseMimeType.trim()
       ? opts.responseMimeType.trim()
-      : undefined;
+      : responseSchema
+        ? "application/json"
+        : undefined;
 
   let attempt = 0;
 
@@ -109,6 +112,7 @@ export const generateAI = async (prompt, optionsOrRetries = 3) => {
           abortSignal: AbortSignal.timeout(timeoutMs),
           ...(systemInstruction ? { systemInstruction } : {}),
           ...(responseMimeType ? { responseMimeType } : {}),
+          ...(responseSchema ? { responseSchema } : {}),
         };
 
         const response = await strategy.ai.models.generateContent({
@@ -253,4 +257,52 @@ export const parseGeminiJSON = (text) => {
     }
     throw new Error("Failed to parse Gemini response as JSON");
   }
+};
+
+export class AIOutputError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.name = "AIOutputError";
+    this.code = code;
+  }
+}
+
+export const generateStructuredAI = async (
+  prompt,
+  { systemInstruction, responseSchema, zodSchema, maxRetries, timeoutMs } = {}
+) => {
+  const raw = await generateAI(prompt, {
+    systemInstruction,
+    responseMimeType: "application/json",
+    ...(responseSchema ? { responseSchema } : {}),
+    ...(maxRetries !== undefined ? { maxRetries } : {}),
+    ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+  });
+
+  if (typeof raw !== "string" || !raw.trim()) {
+    throw new AIOutputError("AI_INVALID_JSON", "AI returned empty response");
+  }
+
+  let parsed;
+  try {
+    parsed = JSON.parse(raw.trim());
+  } catch {
+    throw new AIOutputError("AI_INVALID_JSON", "AI returned invalid JSON");
+  }
+
+  if (!zodSchema) {
+    return parsed;
+  }
+
+  const result = zodSchema.safeParse(parsed);
+  if (!result.success) {
+    const issueSummary = result.error.issues
+      .slice(0, 3)
+      .map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`)
+      .join("; ");
+    console.warn(`[AI Schema Validation] Failed: ${issueSummary}`);
+    throw new AIOutputError("AI_SCHEMA_VALIDATION", "AI output failed schema validation");
+  }
+
+  return result.data;
 };

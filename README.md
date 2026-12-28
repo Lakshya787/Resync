@@ -164,8 +164,8 @@ Open `http://localhost:5173`.
 | Watched-window transcript quizzes with weak-topic tracking | ✅ Done |
 | Weak-topic revision actions | ✅ Done |
 | Sealed, server-graded quizzes | ✅ Done |
-| Schema-validated AI output (Gemini `responseSchema` + Zod) | ⬜ Planned |
-| Transcript fallback: paste a transcript or upload a captions file | ⬜ Planned |
+| Schema-validated AI output (Gemini `responseSchema` + Zod) | ✅ Done |
+| Transcript fallback: paste a transcript or upload a captions file | ✅ Done |
 | LLM evals and an observability dashboard (latency, tokens, cost, fallback model used) | ⬜ Planned |
 | RAG across studied videos with timestamp citations (MongoDB Atlas Vector Search) | ⬜ Planned |
 | Adaptive re-planning when weak topics pile up | ⬜ Planned |

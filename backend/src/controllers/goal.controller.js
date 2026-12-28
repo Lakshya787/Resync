@@ -2,7 +2,19 @@ import mongoose from "mongoose";
 import { Goal } from "../models/goal.model.js";
 import { UserGoal } from "../models/userGoal.model.js";
 import { UserActiveStep } from "../models/userActiveStep.model.js";
-import { generateAI, parseGeminiJSON, sanitizePromptInput } from "../services/gemini.service.js";
+import {
+  AIOutputError,
+  generateStructuredAI,
+  sanitizePromptInput,
+} from "../services/gemini.service.js";
+import {
+  GoalRoadmapAndResourcesResponseSchema,
+  GoalRoadmapAndResourcesZodSchema,
+  GoalResourceItemZodSchema,
+  LearningStepResponseSchema,
+  LearningStepZodSchema,
+  RoadmapStepItemZodSchema,
+} from "../schemas/ai.schemas.js";
 import { generateFirstAction } from "../services/action.service.js";
 import { LearningStep } from "../models/learningStep.model.js";
 import { Action } from "../models/action.model.js";
@@ -103,37 +115,44 @@ const extractYoutubeSearchQuery = (resource) => {
 
 const validateFallbackRoadmap = (rawRoadmap) => {
   if (!Array.isArray(rawRoadmap)) return [];
-  return rawRoadmap
-    .filter((step) => step && typeof step === "object" && !Array.isArray(step) && typeof step.title === "string" && step.title.trim())
-    .slice(0, 5)
-    .map((step, idx) => ({
-      step_number: Number.isFinite(Number(step.step_number)) ? Number(step.step_number) : idx + 1,
-      title: step.title.trim().slice(0, 200),
-      description: typeof step.description === "string" ? step.description.trim().slice(0, 1000) : "",
-      difficulty: typeof step.difficulty === "string" ? step.difficulty.trim().slice(0, 50) : "beginner",
-      concepts: Array.isArray(step.concepts)
-        ? step.concepts.filter((c) => typeof c === "string" && c.trim()).map((c) => c.trim().slice(0, 100)).slice(0, 10)
-        : [],
+  const validated = [];
+  for (let idx = 0; idx < rawRoadmap.length && validated.length < 5; idx++) {
+    const parsed = RoadmapStepItemZodSchema.safeParse(rawRoadmap[idx]);
+    if (!parsed.success) continue;
+    const step = parsed.data;
+    validated.push({
+      step_number: Number.isFinite(Number(step.step_number))
+        ? Number(step.step_number)
+        : validated.length + 1,
+      title: step.title,
+      description: step.description,
+      difficulty: step.difficulty,
+      concepts: step.concepts,
       video_urls: [],
-    }));
+    });
+  }
+  return validated;
 };
 
 const validateFallbackResources = (rawResources) => {
   if (!Array.isArray(rawResources)) return [];
-  return rawResources
-    .filter((r) => r && typeof r === "object" && !Array.isArray(r) && typeof r.title === "string" && r.title.trim())
-    .slice(0, 5)
-    .map((r) => ({
-      title: r.title.trim().slice(0, 200),
-      url: buildYoutubeSearchUrl(extractYoutubeSearchQuery(r)),
-      description: typeof r.description === "string" ? r.description.trim().slice(0, 500) : "",
-      difficulty_level: typeof r.difficulty_level === "string" ? r.difficulty_level.trim().slice(0, 50) : "beginner",
-      reason: typeof r.reason === "string" ? r.reason.trim().slice(0, 300) : "",
-      key_concepts: Array.isArray(r.key_concepts)
-        ? r.key_concepts.filter((c) => typeof c === "string" && c.trim()).map((c) => c.trim().slice(0, 100)).slice(0, 10)
-        : [],
-    }))
-    .filter((r) => Boolean(r.url));
+  const validated = [];
+  for (let idx = 0; idx < rawResources.length && validated.length < 5; idx++) {
+    const parsed = GoalResourceItemZodSchema.safeParse(rawResources[idx]);
+    if (!parsed.success) continue;
+    const r = parsed.data;
+    const url = buildYoutubeSearchUrl(extractYoutubeSearchQuery(r));
+    if (!url) continue;
+    validated.push({
+      title: r.title,
+      url,
+      description: r.description,
+      difficulty_level: r.difficulty_level,
+      reason: r.reason,
+      key_concepts: r.key_concepts,
+    });
+  }
+  return validated;
 };
 
 const pauseRunningActionsForSteps = async (userId, stepIds) => {
@@ -522,60 +541,45 @@ ${JSON.stringify(safeGoalData)}
 </goal_data>
 `.trim();
 
-    const resourcesPromise = generateAI(fallbackPrompt, {
+    const resourcesPromise = generateStructuredAI(fallbackPrompt, {
       systemInstruction: FALLBACK_ROADMAP_SYSTEM_INSTRUCTION,
-      responseMimeType: "application/json",
+      responseSchema: GoalRoadmapAndResourcesResponseSchema,
+      zodSchema: GoalRoadmapAndResourcesZodSchema,
     })
-      .then((raw) => {
-        const fallbackData = parseGeminiJSON(raw);
-        if (fallbackData && typeof fallbackData === "object" && !Array.isArray(fallbackData)) {
-          return {
-            roadmap: validateFallbackRoadmap(fallbackData.roadmap),
-            resources: validateFallbackResources(fallbackData.resources),
-          };
-        }
-        return { roadmap: [], resources: [] };
-      })
+      .then((fallbackData) => ({
+        roadmap: validateFallbackRoadmap(fallbackData.roadmap),
+        resources: validateFallbackResources(fallbackData.resources),
+      }))
       .catch((fallbackErr) => {
         console.error("Roadmap/resource generation failed:", fallbackErr?.message || fallbackErr);
         return { roadmap: [], resources: [] };
       });
 
-    const [aiRaw, generatedMeta] = await Promise.all([
-      generateAI(firstStepPrompt, {
-        systemInstruction: FIRST_STEP_SYSTEM_INSTRUCTION,
-        responseMimeType: "application/json",
-      }),
-      resourcesPromise,
-    ]);
-
-    let parsed;
+    let firstStepData;
+    let generatedMeta;
     try {
-      parsed = parseGeminiJSON(aiRaw);
-    } catch {
-      return res.status(500).json({
-        success: false,
-        message: "AI returned invalid JSON"
-      });
+      [firstStepData, generatedMeta] = await Promise.all([
+        generateStructuredAI(firstStepPrompt, {
+          systemInstruction: FIRST_STEP_SYSTEM_INSTRUCTION,
+          responseSchema: LearningStepResponseSchema,
+          zodSchema: LearningStepZodSchema,
+        }),
+        resourcesPromise,
+      ]);
+    } catch (err) {
+      if (err instanceof AIOutputError) {
+        return res.status(500).json({
+          success: false,
+          message:
+            err.code === "AI_INVALID_JSON"
+              ? "AI returned invalid JSON"
+              : "AI response incomplete",
+        });
+      }
+      throw err;
     }
 
-    const { title, description: stepDesc, type, timeInHours } = parsed || {};
-    const parsedHours = Number(timeInHours);
-
-    if (
-      typeof title !== "string" ||
-      !title.trim() ||
-      typeof stepDesc !== "string" ||
-      !stepDesc.trim() ||
-      !VALID_STEP_TYPES.includes(type) ||
-      !Number.isFinite(parsedHours) ||
-      parsedHours <= 0
-    ) {
-      return res.status(500).json({
-        success: false,
-        message: "AI response incomplete"
-      });
-    }
+    const { title, description: stepDesc, type, timeInHours: parsedHours } = firstStepData;
 
     const goalResources = generatedMeta.resources;
     const goalRoadmap = generatedMeta.roadmap;

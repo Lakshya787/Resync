@@ -3,6 +3,13 @@ import Card from "../components/Card.jsx";
 import Button from "../components/Button.jsx";
 import api from "../Api.js";
 import { canonicalYoutubeUrl, extractYoutubeVideoId } from "../utils/youtube.js";
+import {
+  countWords,
+  isSupportedCaptionFile,
+  MAX_CAPTION_FILE_BYTES,
+  MIN_TRANSCRIPT_WORDS,
+  parseCaptionText,
+} from "../utils/captions.js";
 
 // ── Utility ──────────────────────────────────────────────────────────────────
 const fmtTime = (secs) => {
@@ -23,14 +30,18 @@ const VideoStudy = () => {
   const [videoUrl, setVideoUrl]     = useState("");
   const [inputError, setInputError] = useState("");
 
-  // Mode: "full" | "partial" | null
+  // Mode: "full" | "partial" | "manual" | null
   const [studyMode, setStudyMode] = useState(null);
 
   // Transcript
-  const [transcriptStatus, setTranscriptStatus] = useState("default"); // default | loading | success | error
+  const [transcriptStatus, setTranscriptStatus] = useState("default"); // default | loading | success | error | manual
   const [transcriptData, setTranscriptData]     = useState(null);
   const [transcriptError, setTranscriptError]   = useState("");
   const [isWakingUp, setIsWakingUp]             = useState(false);
+  const [manualText, setManualText]             = useState("");
+  const [manualFileName, setManualFileName]     = useState("");
+  const [manualError, setManualError]           = useState("");
+  const fileInputRef                            = useRef(null);
 
   // Quiz
   const [quizName, setQuizName]                           = useState("");
@@ -198,6 +209,12 @@ const VideoStudy = () => {
     setSelectedAnswers([]);
     setQuizName("");
     setTranscriptData(null);
+    setManualText("");
+    setManualFileName("");
+    setManualError("");
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
   };
 
   // ── Step 1: Load video ────────────────────────────────────────────────────
@@ -242,6 +259,58 @@ const VideoStudy = () => {
   const handleSelectPartial = () => {
     setStudyMode("partial");
     setTranscriptStatus("default");
+  };
+
+  // ── Step 2c / Fallback: Paste transcript or upload captions file ──────────
+  const handleOpenManualTranscript = () => {
+    if (!studyMode) {
+      setStudyMode("manual");
+    }
+    setManualError("");
+    setTranscriptStatus("manual");
+  };
+
+  const handleUploadCaptionFile = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    if (!isSupportedCaptionFile(file.name)) {
+      setManualError("Unsupported file type. Please upload a .txt, .srt, .vtt, or .sbv file.");
+      return;
+    }
+
+    if (file.size > MAX_CAPTION_FILE_BYTES) {
+      setManualError("Captions file must be 2 MB or smaller.");
+      return;
+    }
+
+    try {
+      const raw = await file.text();
+      const cleaned = parseCaptionText(raw);
+      if (!cleaned) {
+        setManualError("No readable captions were found in this file.");
+        return;
+      }
+      setManualFileName(file.name);
+      setManualText(cleaned);
+      setManualError("");
+    } catch {
+      setManualError("Failed to read captions file.");
+    }
+  };
+
+  const handleUseManualTranscript = () => {
+    const cleaned = parseCaptionText(manualText);
+    const wordCount = countWords(cleaned);
+    if (wordCount < MIN_TRANSCRIPT_WORDS) {
+      setManualError(`Please provide at least ${MIN_TRANSCRIPT_WORDS} words of transcript text.`);
+      return;
+    }
+    setManualError("");
+    setTranscriptError("");
+    setTranscriptData({ text: cleaned, wordCount });
+    setTranscriptStatus("success");
   };
 
   // ── Step 3 (partial): fetch only the watched window ───────────────────────
@@ -470,6 +539,27 @@ const VideoStudy = () => {
             </div>
           </div>
         </button>
+
+        {/* Manual / Upload Fallback */}
+        <button
+          onClick={handleOpenManualTranscript}
+          className="w-full max-w-sm p-5 rounded-xl border-2 border-border hover:border-primary hover:bg-primary/5 transition-all text-left group"
+        >
+          <div className="flex items-start gap-4">
+            <div className="w-10 h-10 rounded-full bg-muted text-foreground/80 flex items-center justify-center shrink-0 group-hover:bg-primary group-hover:text-white transition-all">
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5}
+                  d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+              </svg>
+            </div>
+            <div>
+              <p className="font-extrabold uppercase tracking-wide text-foreground text-sm">Paste / Upload Captions</p>
+              <p className="text-foreground/50 text-xs mt-1 font-medium">
+                Paste a transcript or upload a .vtt, .srt, .sbv, or .txt file.
+              </p>
+            </div>
+          </div>
+        </button>
       </div>
     );
 
@@ -493,6 +583,9 @@ const VideoStudy = () => {
           <p className="text-error font-bold uppercase tracking-widest text-sm mb-2">Transcript Failed</p>
           <p className="text-foreground/80 font-medium text-sm">{transcriptError}</p>
         </div>
+        <Button onClick={handleOpenManualTranscript} className="w-full">
+          Paste Transcript or Upload Captions
+        </Button>
         <Button
           onClick={() => {
             if (studyMode === "full") {
@@ -507,6 +600,108 @@ const VideoStudy = () => {
         </Button>
       </div>
     );
+
+    // Manual paste or captions upload
+    if (transcriptStatus === "manual") {
+      const parsedPreview = parseCaptionText(manualText);
+      const previewWords = countWords(parsedPreview);
+      return (
+        <div className="flex-1 flex flex-col justify-between gap-4">
+          <div className="space-y-3">
+            <p className="text-sm font-medium text-foreground/70">
+              Paste transcript text or upload a <span className="font-bold">.vtt</span>, <span className="font-bold">.srt</span>, <span className="font-bold">.sbv</span>, or <span className="font-bold">.txt</span> captions file.
+            </p>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".txt,.srt,.vtt,.sbv,text/plain,text/vtt"
+                onChange={handleUploadCaptionFile}
+                className="sr-only"
+                aria-label="Upload captions file"
+              />
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => fileInputRef.current?.click()}
+                className="text-xs px-3 py-2 h-auto"
+              >
+                Upload Captions File
+              </Button>
+              {manualFileName && (
+                <span className="text-xs font-semibold text-foreground/70 truncate max-w-[180px]">
+                  {manualFileName}
+                </span>
+              )}
+              {manualText && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setManualText("");
+                    setManualFileName("");
+                    setManualError("");
+                  }}
+                  className="text-xs font-bold text-foreground/50 hover:text-foreground ml-auto"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+
+            <textarea
+              value={manualText}
+              onChange={(e) => {
+                setManualText(e.target.value);
+                if (manualError) setManualError("");
+              }}
+              rows={7}
+              placeholder="Paste transcript or .srt / .vtt captions here..."
+              aria-label="Transcript text"
+              className="w-full bg-background text-foreground border-2 border-border rounded-lg p-3 text-sm focus:outline-none focus:border-primary resize-y"
+            />
+
+            <div className="flex items-center justify-between text-xs text-foreground/60 font-medium">
+              <span>{previewWords} {previewWords === 1 ? "word" : "words"} detected</span>
+              {parsedPreview.length > MAX_QUIZ_TRANSCRIPT_CHARS && (
+                <span>First {MAX_QUIZ_TRANSCRIPT_CHARS.toLocaleString()} chars will be used</span>
+              )}
+            </div>
+
+            {manualError && <p className="text-error text-sm font-medium">{manualError}</p>}
+          </div>
+
+          <div className="flex gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setManualError("");
+                if (transcriptError) {
+                  setTranscriptStatus("error");
+                } else if (studyMode === "manual") {
+                  setStudyMode(null);
+                  setTranscriptStatus("default");
+                } else {
+                  setTranscriptStatus("default");
+                }
+              }}
+              className="flex-1"
+            >
+              Back
+            </Button>
+            <Button
+              type="button"
+              onClick={handleUseManualTranscript}
+              className="flex-1"
+              disabled={!manualText.trim()}
+            >
+              Use Transcript
+            </Button>
+          </div>
+        </div>
+      );
+    }
 
     // Partial mode — user is watching, show live timer + button
     if (studyMode === "partial" && transcriptStatus === "default") return (
@@ -842,7 +1037,11 @@ const VideoStudy = () => {
               studyMode === "partial" ? "bg-secondary/10 text-secondary" : "bg-primary/10 text-primary"
             }`}>
               <span className={`w-2 h-2 rounded-full ${studyMode === "partial" ? "bg-secondary" : "bg-primary"}`} />
-              {studyMode === "partial" ? "Watched Part Mode" : "Full Video Mode"}
+              {studyMode === "partial"
+                ? "Watched Part Mode"
+                : studyMode === "manual"
+                ? "Manual Transcript Mode"
+                : "Full Video Mode"}
             </div>
           )}
         </div>

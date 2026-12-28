@@ -1,10 +1,18 @@
 import { describe, it, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import {
+  AIOutputError,
   generateAI,
+  generateStructuredAI,
   parseGeminiJSON,
   sanitizePromptInput,
 } from "../src/services/gemini.service.js";
+import {
+  DailyActionZodSchema,
+  LearningStepResponseSchema,
+  LearningStepZodSchema,
+  QuizQuestionsZodSchema,
+} from "../src/schemas/ai.schemas.js";
 
 const origFetch = globalThis.fetch;
 const origPrimaryKey = process.env.GEMINI_API_KEY;
@@ -209,5 +217,115 @@ describe("gemini.service", () => {
     );
     // 3 models * 2 keys * 2 retries = 12 strategy calls
     assert.equal(callCount, 12);
+  });
+
+  it("generateStructuredAI passes responseSchema + application/json to Gemini and validates output with Zod", async () => {
+    process.env.GEMINI_API_KEY = "schema-primary-key";
+    delete process.env.GEMINI_API_KEY_1;
+
+    let capturedBody = null;
+    globalThis.fetch = async (url, opts = {}) => {
+      capturedBody = JSON.parse(opts.body);
+      return new Response(
+        JSON.stringify({
+          candidates: [{
+            content: {
+              parts: [{
+                text: JSON.stringify({
+                  title: "  Learn Zod Validation  ",
+                  description: "Validate structured AI outputs strictly.",
+                  type: "learn",
+                  timeInHours: 6,
+                }),
+              }],
+            },
+          }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    };
+
+    const parsed = await generateStructuredAI("step prompt", {
+      responseSchema: LearningStepResponseSchema,
+      zodSchema: LearningStepZodSchema,
+      maxRetries: 1,
+    });
+
+    assert.equal(capturedBody.generationConfig?.responseMimeType, "application/json");
+    assert.deepEqual(
+      capturedBody.generationConfig?.responseSchema?.required,
+      ["title", "description", "type", "timeInHours"]
+    );
+    assert.deepEqual(parsed, {
+      title: "Learn Zod Validation",
+      description: "Validate structured AI outputs strictly.",
+      type: "learn",
+      timeInHours: 6,
+    });
+  });
+
+  it("generateStructuredAI throws typed AIOutputError on invalid JSON or Zod schema mismatch", async () => {
+    process.env.GEMINI_API_KEY = "schema-err-key";
+    delete process.env.GEMINI_API_KEY_1;
+
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: "not valid json" }] } }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+
+    await assert.rejects(
+      () =>
+        generateStructuredAI("bad json", {
+          responseSchema: LearningStepResponseSchema,
+          zodSchema: LearningStepZodSchema,
+          maxRetries: 1,
+        }),
+      (err) => err instanceof AIOutputError && err.code === "AI_INVALID_JSON"
+    );
+
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({
+          candidates: [{
+            content: {
+              parts: [{
+                text: JSON.stringify({
+                  title: "Step",
+                  description: "Desc",
+                  type: "invalid_type",
+                  timeInHours: -2,
+                }),
+              }],
+            },
+          }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+
+    await assert.rejects(
+      () =>
+        generateStructuredAI("bad schema", {
+          responseSchema: LearningStepResponseSchema,
+          zodSchema: LearningStepZodSchema,
+          maxRetries: 1,
+        }),
+      (err) => err instanceof AIOutputError && err.code === "AI_SCHEMA_VALIDATION"
+    );
+
+    assert.equal(DailyActionZodSchema.safeParse({ title: "Read docs" }).success, true);
+    assert.equal(DailyActionZodSchema.safeParse({ title: "Read docs", description: 123 }).success, false);
+    assert.equal(
+      QuizQuestionsZodSchema.safeParse([
+        {
+          question: "Q?",
+          options: ["A", "B"],
+          answer: "C",
+        },
+      ]).success,
+      false
+    );
   });
 });

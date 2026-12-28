@@ -2,7 +2,15 @@ import { UserActiveStep } from "../models/userActiveStep.model.js";
 import { UserGoal } from "../models/userGoal.model.js";
 import { LearningStep } from "../models/learningStep.model.js";
 import { Action } from "../models/action.model.js";
-import { generateAI, parseGeminiJSON, sanitizePromptInput } from "./gemini.service.js";
+import {
+  AIOutputError,
+  generateStructuredAI,
+  sanitizePromptInput,
+} from "./gemini.service.js";
+import {
+  LearningStepResponseSchema,
+  LearningStepZodSchema,
+} from "../schemas/ai.schemas.js";
 import { generateFirstAction } from "./action.service.js";
 import { ApiError } from "../utils/ApiError.js";
 
@@ -114,32 +122,26 @@ ${JSON.stringify(safeContext)}
 </learning_context>
 `.trim();
 
-  const aiRaw = await generateAI(nextStepPrompt, {
-    systemInstruction: NEXT_STEP_SYSTEM_INSTRUCTION,
-    responseMimeType: "application/json",
-  });
-
   let parsed;
   try {
-    parsed = parseGeminiJSON(aiRaw);
-  } catch {
-    throw new ApiError(500, "AI returned invalid JSON");
+    parsed = await generateStructuredAI(nextStepPrompt, {
+      systemInstruction: NEXT_STEP_SYSTEM_INSTRUCTION,
+      responseSchema: LearningStepResponseSchema,
+      zodSchema: LearningStepZodSchema,
+    });
+  } catch (err) {
+    if (err instanceof AIOutputError) {
+      throw new ApiError(
+        500,
+        err.code === "AI_INVALID_JSON"
+          ? "AI returned invalid JSON"
+          : "AI response incomplete"
+      );
+    }
+    throw err;
   }
 
-  const { title, description, type, timeInHours } = parsed || {};
-  const parsedHours = Number(timeInHours);
-
-  if (
-    typeof title !== "string" ||
-    !title.trim() ||
-    typeof description !== "string" ||
-    !description.trim() ||
-    !VALID_STEP_TYPES.includes(type) ||
-    !Number.isFinite(parsedHours) ||
-    parsedHours <= 0
-  ) {
-    throw new ApiError(500, "AI response incomplete");
-  }
+  const { title, description, type, timeInHours: parsedHours } = parsed;
 
   const highestStep = await LearningStep.findOne({ goal: activeGoal.goal._id })
     .sort({ sequence: -1 })
