@@ -1,7 +1,6 @@
 import { UserActiveStep } from "../models/userActiveStep.model.js";
 import { UserGoal } from "../models/userGoal.model.js";
 import { LearningStep } from "../models/learningStep.model.js";
-import { UserSkill } from "../models/userSkill.model.js";
 import { Action } from "../models/action.model.js";
 import { ProjectSubmission } from "../models/projectSubmission.model.js";
 
@@ -161,25 +160,6 @@ export const completeStep = async (req, res) => {
     }
 
     await grantExp(userId, 200);
-
-    /* skill update (respecting max level 5) */
-    if (activeStep.step.skill) {
-      const existingSkill = await UserSkill.findOne({
-        user: userId,
-        skill: activeStep.step.skill
-      });
-
-      if (!existingSkill) {
-        await UserSkill.create({
-          user: userId,
-          skill: activeStep.step.skill,
-          level: 1
-        });
-      } else if (existingSkill.level < 5) {
-        existingSkill.level = Math.min(5, existingSkill.level + 1);
-        await existingSkill.save();
-      }
-    }
 
     return res.status(200).json({
       success: true,

@@ -104,8 +104,7 @@ export const submitProject = async (req, res) => {
       user: userId,
       step: activeStep.step._id,
       repoLink: trimmedRepoLink,
-      description: trimmedDescription,
-      approved: true
+      description: trimmedDescription
     });
 
     return res.status(201).json({
@@ -165,7 +164,6 @@ export const getProjectHistory = async (req, res) => {
         stepType: p.step?.type || "project",
         repoLink: p.repoLink,
         description: p.description,
-        approved: p.approved,
         submittedAt: p.createdAt
       }))
     });

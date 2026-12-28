@@ -19,10 +19,6 @@ const learningStepSchema = new mongoose.Schema(
     description: {
       type: String,
     },
-    skill: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "Skill",
-    },
     estimatedDays: {
       type: Number,
       required: true,
