@@ -128,6 +128,8 @@ ${JSON.stringify(safeContext)}
       systemInstruction: NEXT_STEP_SYSTEM_INSTRUCTION,
       responseSchema: LearningStepResponseSchema,
       zodSchema: LearningStepZodSchema,
+      userId,
+      operation: "next_step",
     });
   } catch (err) {
     if (err instanceof AIOutputError) {

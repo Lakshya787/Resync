@@ -1,6 +1,6 @@
 import { NavLink } from "react-router-dom";
 import { useEffect, useState } from "react";
-import { LayoutDashboard, Target, ListChecks, CheckSquare, Folder, Calendar, Map, Settings, Menu, X, Video, Trophy, Moon, Sun, LogOut } from "lucide-react";
+import { LayoutDashboard, Target, ListChecks, CheckSquare, Folder, Calendar, Map, Settings, Menu, X, Video, Trophy, Activity, Moon, Sun, LogOut } from "lucide-react";
 import api, { clearCsrfToken } from "../Api.js";
 
 export default function Sidebar() {
@@ -58,6 +58,7 @@ export default function Sidebar() {
     { name: "Watch History", path: "/quiz-history", icon: Trophy },
 
     // system
+    { name: "AI Metrics", path: "/observability", icon: Activity },
     { name: "Settings", path: "/settings", icon: Settings }
   ];
 

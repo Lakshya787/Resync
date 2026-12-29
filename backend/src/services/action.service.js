@@ -12,12 +12,18 @@ import {
 } from "../schemas/ai.schemas.js";
 import { QuizResult } from "../models/QuizResult.js";
 
-const generateDailyActionContent = async (prompt, systemInstruction) => {
+const generateDailyActionContent = async (
+  prompt,
+  systemInstruction,
+  { userId, operation } = {}
+) => {
   try {
     return await generateStructuredAI(prompt, {
       systemInstruction,
       responseSchema: DailyActionResponseSchema,
       zodSchema: DailyActionZodSchema,
+      userId,
+      operation,
     });
   } catch (err) {
     if (err instanceof AIOutputError) {
@@ -92,7 +98,8 @@ ${JSON.stringify(firstActionContext)}
 
   const { title, description } = await generateDailyActionContent(
     prompt,
-    FIRST_ACTION_SYSTEM_INSTRUCTION
+    FIRST_ACTION_SYSTEM_INSTRUCTION,
+    { userId: activeStep.user, operation: "first_action" }
   );
 
   const action = await Action.create({
@@ -181,7 +188,8 @@ ${JSON.stringify(nextActionContext)}
 
   const { title, description } = await generateDailyActionContent(
     nextActionPrompt,
-    NEXT_ACTION_SYSTEM_INSTRUCTION
+    NEXT_ACTION_SYSTEM_INSTRUCTION,
+    { userId: activeStep.user, operation: "next_action" }
   );
 
   let estimatedMinutes = previousActions[0]?.estimatedMinutes;

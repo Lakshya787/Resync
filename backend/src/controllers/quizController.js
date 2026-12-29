@@ -97,6 +97,8 @@ export const generateQuiz = async (req, res) => {
         systemInstruction: QUIZ_SYSTEM_INSTRUCTION,
         responseSchema: QuizQuestionsResponseSchema,
         zodSchema: QuizQuestionsZodSchema,
+        userId: req.user._id,
+        operation: "quiz_generate",
       });
     } catch (err) {
       if (err instanceof AIOutputError) {
@@ -357,6 +359,8 @@ export const analyzeWeaknesses = async (req, res) => {
       const prompt = weaknessAnalysisPrompt(summaryText);
       analysis = await generateAI(prompt, {
         systemInstruction: WEAKNESS_SYSTEM_INSTRUCTION,
+        userId: req.user._id,
+        operation: "weakness_analysis",
       });
     } else {
       analysis = "Great job! You've aced your recent quizzes and don't seem to have any persistent weak topics. Keep up the consistent learning!";

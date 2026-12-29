@@ -545,6 +545,8 @@ ${JSON.stringify(safeGoalData)}
       systemInstruction: FALLBACK_ROADMAP_SYSTEM_INSTRUCTION,
       responseSchema: GoalRoadmapAndResourcesResponseSchema,
       zodSchema: GoalRoadmapAndResourcesZodSchema,
+      userId,
+      operation: "goal_roadmap",
     })
       .then((fallbackData) => ({
         roadmap: validateFallbackRoadmap(fallbackData.roadmap),
@@ -563,6 +565,8 @@ ${JSON.stringify(safeGoalData)}
           systemInstruction: FIRST_STEP_SYSTEM_INSTRUCTION,
           responseSchema: LearningStepResponseSchema,
           zodSchema: LearningStepZodSchema,
+          userId,
+          operation: "goal_first_step",
         }),
         resourcesPromise,
       ]);

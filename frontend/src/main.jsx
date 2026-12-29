@@ -31,6 +31,7 @@ const ResetPassword = lazy(() => import("./pages/ResetPassword.jsx"));
 const VideoStudy = lazy(() => import("./pages/VideoStudy.jsx"));
 const QuizHistory = lazy(() => import("./pages/QuizHistory.jsx"));
 const VideoViewer = lazy(() => import("./pages/VideoViewer.jsx"));
+const Observability = lazy(() => import("./pages/Observability.jsx"));
 const Onboarding = lazy(() => import("./pages/Onboarding.jsx"));
 const NotFound = lazy(() => import("./pages/NotFound.jsx"));
 
@@ -65,6 +66,7 @@ const router = createBrowserRouter(
         <Route path="/video-study" element={<VideoStudy />} />
         <Route path="/quiz-history" element={<QuizHistory />} />
         <Route path="/viewer" element={<VideoViewer />} />
+        <Route path="/observability" element={<Observability />} />
       </Route>
 
       <Route path="*" element={<NotFound />} />

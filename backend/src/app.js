@@ -36,6 +36,7 @@ import actionRouter from "./routes/action.route.js";
 import userRouter from "./routes/user.route.js";
 import transcriptRouter from "./routes/transcriptRoutes.js";
 import quizRouter from "./routes/quizRoutes.js";
+import observabilityRouter from "./routes/observability.route.js";
 
 app.use("/api/v1/auth", authRouter);
 app.use("/api/v1/goal", goalRouter);
@@ -46,6 +47,7 @@ app.use("/api/v1/actions", actionRouter);
 app.use("/api/v1/user", userRouter);
 app.use("/api/v1/transcript", transcriptRouter);
 app.use("/api/v1/quiz", quizRouter);
+app.use("/api/v1/observability", observabilityRouter);
 
 app.use((req, res) => {
   return res.status(404).json({ success: false, message: "Route not found" });

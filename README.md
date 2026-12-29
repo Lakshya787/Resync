@@ -166,7 +166,7 @@ Open `http://localhost:5173`.
 | Sealed, server-graded quizzes | ✅ Done |
 | Schema-validated AI output (Gemini `responseSchema` + Zod) | ✅ Done |
 | Transcript fallback: paste a transcript or upload a captions file | ✅ Done |
-| LLM evals and an observability dashboard (latency, tokens, cost, fallback model used) | ⬜ Planned |
+| LLM evals and an observability dashboard (latency, tokens, cost, fallback model used) | ✅ Done |
 | RAG across studied videos with timestamp citations (MongoDB Atlas Vector Search) | ⬜ Planned |
 | Adaptive re-planning when weak topics pile up | ⬜ Planned |
 | Multi-agent roadmap planner (planner, researcher, critic) with visible traces | ⬜ Planned |

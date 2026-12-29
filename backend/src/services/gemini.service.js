@@ -1,7 +1,6 @@
 import { GoogleGenAI } from "@google/genai";
-
-let cachedPrimaryAI = null;
-let cachedFallbackAI = null;
+import mongoose from "mongoose";
+import { AIResultLog } from "../models/aiResultLog.model.js";
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 25000;
 const MAX_BACKOFF_MS = 10000;
@@ -11,6 +10,95 @@ const ACTIVE_MODELS = [
   "gemini-3.5-flash-lite",
   "gemini-3-flash-preview",
 ];
+
+// Estimated USD per 1M tokens (input / output) for observability cost tracking
+export const MODEL_PRICING_PER_1M_USD = {
+  "gemini-3.8-flash": { input: 0.1, output: 0.4 },
+  "gemini-3.5-flash-lite": { input: 0.075, output: 0.3 },
+  "gemini-3-flash-preview": { input: 0.15, output: 0.6 },
+};
+const DEFAULT_PRICING = { input: 0.1, output: 0.4 };
+
+const VALID_LOG_TYPES = new Set([
+  "next_step",
+  "goal_first_step",
+  "goal_roadmap",
+  "first_action",
+  "next_action",
+  "quiz_generate",
+  "weakness_analysis",
+  "evaluation",
+  "specialization",
+  "general",
+]);
+
+let cachedPrimaryAI = null;
+let cachedFallbackAI = null;
+
+export const estimateCallCostUsd = (model, promptTokens = 0, outputTokens = 0) => {
+  const pricing = MODEL_PRICING_PER_1M_USD[model] || DEFAULT_PRICING;
+  const safeIn = Number.isFinite(Number(promptTokens)) ? Math.max(0, Number(promptTokens)) : 0;
+  const safeOut = Number.isFinite(Number(outputTokens)) ? Math.max(0, Number(outputTokens)) : 0;
+  const cost = (safeIn * pricing.input + safeOut * pricing.output) / 1_000_000;
+  return Number(cost.toFixed(8));
+};
+
+const extractUsageTokens = (response) => {
+  const meta = response?.usageMetadata || {};
+  const promptTokens = Number(meta.promptTokenCount) || 0;
+  const outputTokens =
+    Number(meta.candidatesTokenCount) || Number(meta.responseTokenCount) || 0;
+  const totalTokens = Number(meta.totalTokenCount) || promptTokens + outputTokens;
+  return { promptTokens, outputTokens, totalTokens };
+};
+
+const persistAILog = async ({
+  userId,
+  operation = "general",
+  promptChars = 0,
+  model = "none",
+  keyTier = "none",
+  usedFallback = false,
+  attemptCount = 1,
+  strategyAttempts = 0,
+  latencyMs = 0,
+  promptTokens = 0,
+  outputTokens = 0,
+  totalTokens = 0,
+  estimatedCostUsd = 0,
+  status = "success",
+  errorCode = "",
+  errorMessage = "",
+}) => {
+  if (mongoose.connection?.readyState !== 1) return;
+  const safeOperation = typeof operation === "string" && operation.trim() ? operation.trim().slice(0, 60) : "general";
+  const logType = VALID_LOG_TYPES.has(safeOperation) ? safeOperation : "general";
+
+  try {
+    await AIResultLog.create({
+      ...(userId && mongoose.Types.ObjectId.isValid(String(userId)) ? { user: userId } : {}),
+      operation: safeOperation,
+      type: logType,
+      inputContext: { promptChars },
+      output: { status },
+      model,
+      keyTier,
+      usedFallback,
+      attemptCount,
+      strategyAttempts,
+      latencyMs: Math.max(0, Math.round(latencyMs)),
+      promptTokens,
+      outputTokens,
+      totalTokens,
+      estimatedCostUsd,
+      status,
+      errorCode: String(errorCode || "").slice(0, 60),
+      errorMessage: String(errorMessage || "").slice(0, 300),
+    });
+  } catch (err) {
+    console.warn("Failed to persist AIResultLog:", err?.message || err);
+  }
+};
 
 const getPrimaryAI = () => {
   if (!process.env.GEMINI_API_KEY) {
@@ -65,7 +153,7 @@ export const sanitizePromptInput = (value, maxLength = 500) => {
     .slice(0, maxLength);
 };
 
-export const generateAI = async (prompt, optionsOrRetries = 3) => {
+const executeAI = async (prompt, optionsOrRetries = 3) => {
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const opts =
     typeof optionsOrRetries === "number"
@@ -85,16 +173,45 @@ export const generateAI = async (prompt, optionsOrRetries = 3) => {
       : responseSchema
         ? "application/json"
         : undefined;
+  const operation = typeof opts.operation === "string" ? opts.operation : "general";
+  const userId = opts.userId || null;
+  const promptChars = typeof prompt === "string" ? prompt.length : 0;
 
+  const startedAt = Date.now();
   let attempt = 0;
+  let strategyAttempts = 0;
+  let lastAttemptedModel = ACTIVE_MODELS[0];
+  let lastAttemptedTier = "primary";
 
   const primaryAI = getPrimaryAI();
   const fallbackAI = getFallbackAI();
 
   const strategies = ACTIVE_MODELS.flatMap((model) => [
-    { name: `Primary Key / ${model}`, ai: primaryAI, model },
-    ...(fallbackAI ? [{ name: `Fallback Key / ${model}`, ai: fallbackAI, model }] : []),
+    { name: `Primary Key / ${model}`, ai: primaryAI, model, keyTier: "primary" },
+    ...(fallbackAI
+      ? [{ name: `Fallback Key / ${model}`, ai: fallbackAI, model, keyTier: "fallback" }]
+      : []),
   ]);
+
+  const throwTrackedError = async (err) => {
+    const latencyMs = Date.now() - startedAt;
+    await persistAILog({
+      userId,
+      operation,
+      promptChars,
+      model: lastAttemptedModel,
+      keyTier: lastAttemptedTier,
+      usedFallback:
+        lastAttemptedModel !== ACTIVE_MODELS[0] || lastAttemptedTier !== "primary",
+      attemptCount: Math.max(1, attempt + 1),
+      strategyAttempts,
+      latencyMs,
+      status: "error",
+      errorCode: "UPSTREAM_ERROR",
+      errorMessage: err?.message || "AI request failed",
+    });
+    throw err;
+  };
 
   while (attempt < maxRetries) {
     let lastError = null;
@@ -105,6 +222,10 @@ export const generateAI = async (prompt, optionsOrRetries = 3) => {
       if (invalidClients.has(strategy.ai)) {
         continue;
       }
+
+      strategyAttempts += 1;
+      lastAttemptedModel = strategy.model;
+      lastAttemptedTier = strategy.keyTier;
 
       try {
         console.log(`[Attempt ${attempt + 1}] Trying AI Strategy: ${strategy.name}...`);
@@ -120,7 +241,30 @@ export const generateAI = async (prompt, optionsOrRetries = 3) => {
           contents: prompt,
           config,
         });
-        return response.text;
+
+        const latencyMs = Date.now() - startedAt;
+        const { promptTokens, outputTokens, totalTokens } = extractUsageTokens(response);
+        const estimatedCostUsd = estimateCallCostUsd(strategy.model, promptTokens, outputTokens);
+
+        return {
+          text: response.text,
+          telemetry: {
+            userId,
+            operation,
+            promptChars,
+            model: strategy.model,
+            keyTier: strategy.keyTier,
+            usedFallback:
+              strategy.model !== ACTIVE_MODELS[0] || strategy.keyTier !== "primary",
+            attemptCount: attempt + 1,
+            strategyAttempts,
+            latencyMs,
+            promptTokens,
+            outputTokens,
+            totalTokens,
+            estimatedCostUsd,
+          },
+        };
       } catch (err) {
         const status = getErrorStatus(err);
         console.warn(`Strategy ${strategy.name} failed (${status ?? err.name ?? "error"}): ${err.message}`);
@@ -128,7 +272,7 @@ export const generateAI = async (prompt, optionsOrRetries = 3) => {
 
         // 400 Bad Request is payload/prompt-level — fail fast without retrying all models
         if (status === 400) {
-          throw err;
+          await throwTrackedError(err);
         }
 
         // 401/403 Auth/Permission failure applies to the key; skip remaining models on this key
@@ -145,17 +289,17 @@ export const generateAI = async (prompt, optionsOrRetries = 3) => {
 
     const totalClients = fallbackAI ? 2 : 1;
     if (invalidClients.size >= totalClients && !lastRetryableError) {
-      throw lastError || new Error("Gemini authentication failed.");
+      await throwTrackedError(lastError || new Error("Gemini authentication failed."));
     }
 
     if (!lastRetryableError) {
-      throw lastError || new Error("All AI strategies failed.");
+      await throwTrackedError(lastError || new Error("All AI strategies failed."));
     }
 
     attempt++;
     if (attempt >= maxRetries) {
       console.error("All AI strategies and retries failed.");
-      throw lastRetryableError;
+      await throwTrackedError(lastRetryableError);
     }
 
     let delayMs = 2000 * attempt;
@@ -173,6 +317,12 @@ export const generateAI = async (prompt, optionsOrRetries = 3) => {
     console.log(`AI strategies hit retryable limit. Waiting ${delayMs}ms before retrying (Attempt ${attempt + 1}/${maxRetries})...`);
     await sleep(delayMs);
   }
+};
+
+export const generateAI = async (prompt, optionsOrRetries = 3) => {
+  const { text, telemetry } = await executeAI(prompt, optionsOrRetries);
+  await persistAILog({ ...telemetry, status: "success" });
+  return text;
 };
 
 const isStructuredJsonValue = (val) => {
@@ -269,17 +419,33 @@ export class AIOutputError extends Error {
 
 export const generateStructuredAI = async (
   prompt,
-  { systemInstruction, responseSchema, zodSchema, maxRetries, timeoutMs } = {}
+  {
+    systemInstruction,
+    responseSchema,
+    zodSchema,
+    maxRetries,
+    timeoutMs,
+    userId,
+    operation,
+  } = {}
 ) => {
-  const raw = await generateAI(prompt, {
+  const { text: raw, telemetry } = await executeAI(prompt, {
     systemInstruction,
     responseMimeType: "application/json",
     ...(responseSchema ? { responseSchema } : {}),
     ...(maxRetries !== undefined ? { maxRetries } : {}),
     ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+    ...(userId !== undefined ? { userId } : {}),
+    ...(operation !== undefined ? { operation } : {}),
   });
 
   if (typeof raw !== "string" || !raw.trim()) {
+    await persistAILog({
+      ...telemetry,
+      status: "json_error",
+      errorCode: "AI_INVALID_JSON",
+      errorMessage: "AI returned empty response",
+    });
     throw new AIOutputError("AI_INVALID_JSON", "AI returned empty response");
   }
 
@@ -287,10 +453,17 @@ export const generateStructuredAI = async (
   try {
     parsed = JSON.parse(raw.trim());
   } catch {
+    await persistAILog({
+      ...telemetry,
+      status: "json_error",
+      errorCode: "AI_INVALID_JSON",
+      errorMessage: "AI returned invalid JSON",
+    });
     throw new AIOutputError("AI_INVALID_JSON", "AI returned invalid JSON");
   }
 
   if (!zodSchema) {
+    await persistAILog({ ...telemetry, status: "success" });
     return parsed;
   }
 
@@ -301,8 +474,15 @@ export const generateStructuredAI = async (
       .map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`)
       .join("; ");
     console.warn(`[AI Schema Validation] Failed: ${issueSummary}`);
+    await persistAILog({
+      ...telemetry,
+      status: "schema_error",
+      errorCode: "AI_SCHEMA_VALIDATION",
+      errorMessage: issueSummary,
+    });
     throw new AIOutputError("AI_SCHEMA_VALIDATION", "AI output failed schema validation");
   }
 
+  await persistAILog({ ...telemetry, status: "success" });
   return result.data;
 };

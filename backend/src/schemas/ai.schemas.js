@@ -205,3 +205,36 @@ export const QuizQuestionsZodSchema = z
       id: q.id ?? String(idx + 1),
     }))
   );
+
+/* ======================================================
+QUIZ EVAL LLM JUDGE
+====================================================== */
+
+export const QuizEvalJudgeResponseSchema = {
+  type: Type.OBJECT,
+  properties: {
+    overallScore: { type: Type.INTEGER },
+    groundedInTranscript: { type: Type.BOOLEAN },
+    clearQuestions: { type: Type.BOOLEAN },
+    accurateAnswers: { type: Type.BOOLEAN },
+    pass: { type: Type.BOOLEAN },
+    feedback: { type: Type.STRING },
+  },
+  required: [
+    "overallScore",
+    "groundedInTranscript",
+    "clearQuestions",
+    "accurateAnswers",
+    "pass",
+    "feedback",
+  ],
+};
+
+export const QuizEvalJudgeZodSchema = z.object({
+  overallScore: z.number().int().min(1).max(5),
+  groundedInTranscript: z.boolean(),
+  clearQuestions: z.boolean(),
+  accurateAnswers: z.boolean(),
+  pass: z.boolean(),
+  feedback: z.string().trim().min(1).max(500),
+});
